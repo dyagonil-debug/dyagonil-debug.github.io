@@ -169,13 +169,14 @@ function playFloorIntroTransition(floorData, topo, targetBgmMode) {
 
       hpRow.classList.remove('hidden');
       hpRow.classList.add('inline-flex');
+      const fmtRule = (txt) => (typeof formatBossRuleWithInterval === 'function' ? formatBossRuleWithInterval(txt, arch) : txt);
       if (simp) {
         hpRow.innerHTML = `<span>${'❤️'.repeat(state.bossMaxHp)}</span><span>${state.bossMaxHp} Hearts • Ability Every ${effInt} Turns</span>`;
-        const simpleBossRule = (arch && arch.loreRule) ? arch.loreRule : (arch ? arch.fullRule : '');
+        const simpleBossRule = fmtRule((arch && arch.loreRule) ? arch.loreRule : (arch ? arch.fullRule : ''));
         ruleDesc.textContent = `⚡ ${simpleBossRule} Connect 4 to shatter each Heart!`;
       } else {
         hpRow.innerHTML = `<span>${'❤️'.repeat(state.bossMaxHp)}</span><span>${state.bossMaxHp} HP PHASES • ${arch ? arch.poolLabel : 'Boss'} • Every ${effInt}T</span>`;
-        ruleDesc.textContent = `⚡ ${arch ? arch.fullRule : ''} (${topo.name}: ${topo.desc})`;
+        ruleDesc.textContent = `⚡ ${fmtRule(arch ? arch.fullRule : '')} (${topo.name}: ${topo.desc})`;
       }
     } else if (floorData.isPreBoss) {
       card.className = 'cavern-panel w-full max-w-sm md:max-w-md lg:max-w-lg rounded-3xl p-6 md:p-7 border-2 border-orange-400/60 text-center space-y-3.5 shadow-[0_0_60px_rgba(249,115,22,0.3)] relative overflow-hidden';
@@ -455,6 +456,7 @@ function runOpeningSplashAndTitleSequence() {
           splashStage.classList.add('hidden');
           if (overlay) overlay.classList.add('title-stage-active');
           syncTitleSavedRunBadge();
+  if (typeof syncTitleDailyBadgeUI === 'function') syncTitleDailyBadgeUI();
 
           titleStage.classList.remove('hidden');
           titleStage.classList.add('flex');
@@ -548,6 +550,50 @@ function runOpeningSplashAndTitleSequence() {
     }, 660);
   });
 
+  const dailyBtn = document.getElementById('title-daily-descent-btn');
+  if (dailyBtn) {
+    dailyBtn.addEventListener('click', () => {
+      sfx.playCardChime();
+      triggerHaptic(25);
+      if (
+        typeof runPersistence !== 'undefined' &&
+        runPersistence &&
+        typeof runPersistence.hasSavedRun === 'function' &&
+        runPersistence.hasSavedRun() &&
+        !(typeof window !== 'undefined' && window.tutorialActive)
+      ) {
+        runPersistence.promptResumeIfAvailable(() => {
+          if (!bgm.isPlaying) bgm.startAfterDifficultySelect(false);
+          if (typeof launchDailyDescentNow === 'function') launchDailyDescentNow();
+        });
+        return;
+      }
+      if (!bgm.isPlaying) {
+        bgm.startAfterDifficultySelect(false);
+      }
+      if (typeof launchDailyDescentNow === 'function') {
+        launchDailyDescentNow();
+      }
+    });
+  }
+
+  const duelBtn = document.getElementById('title-duel-mode-btn');
+  if (duelBtn) {
+    duelBtn.addEventListener('click', () => {
+      sfx.playCardChime();
+      triggerHaptic(25);
+      if (!bgm.isPlaying) {
+        bgm.startAfterDifficultySelect(false);
+      }
+      const urlSeed = (window._startupUrlChallenge && window._startupUrlChallenge.mode === 'duel')
+        ? window._startupUrlChallenge.roomOrOffer
+        : null;
+      if (typeof openDuelLobbyModal === 'function') {
+        openDuelLobbyModal(false, urlSeed);
+      }
+    });
+  }
+
   const tutorialBtn = document.getElementById('title-tutorial-btn');
   if (tutorialBtn) {
     tutorialBtn.addEventListener('click', () => {
@@ -557,12 +603,46 @@ function runOpeningSplashAndTitleSequence() {
       startTutorialSequence();
     });
   }
+
+  syncTitleDailyBadgeUI();
+}
+
+function syncTitleDailyBadgeUI() {
+  const badgeEl = document.getElementById('title-daily-subtext');
+  if (!badgeEl || typeof getDailyDescentSpec !== 'function') return;
+  const spec = getDailyDescentSpec();
+  const rec = typeof getTodayDailyRecord === 'function' ? getTodayDailyRecord(spec.dateKey) : null;
+  const streak = typeof getDailyStreakStats === 'function' ? getDailyStreakStats(spec.dateKey) : { playStreak: 0 };
+  if (rec && rec.completed) {
+    badgeEl.textContent = rec.won
+      ? `✅ Won • 🔥${streak.playStreak}d`
+      : `F${rec.bestFloor} • 🔥${streak.playStreak}d`;
+  } else {
+    badgeEl.textContent = streak.playStreak > 0 ? `${spec.dateKey.slice(5)} • 🔥${streak.playStreak}d` : spec.dateKey.slice(5);
+  }
 }
 
 
 function returnToTitleScreen() {
-  // 1. Save mid-run checkpoint if currently in a saveable run
+  const wasInDuel = typeof isDuelModeActive === 'function' && isDuelModeActive();
+  if (wasInDuel) {
+    if (typeof teardownDuelNetwork === 'function') teardownDuelNetwork();
+    if (typeof state !== 'undefined' && state) {
+      state.duelMode = typeof createInactiveDuelState === 'function' ? createInactiveDuelState() : null;
+      if (state.runMode === 'duel') state.runMode = 'standard';
+    }
+    if (typeof ghostMat !== 'undefined' && ghostMat) {
+      ghostMat.color.setHex(0xfde047);
+      ghostMat.emissive.setHex(0xf59e0b);
+    }
+  }
+  if (typeof window !== 'undefined' && window.tutorialActive && typeof setTutorialActiveState === 'function') {
+    setTutorialActiveState(false);
+  }
+
+  // 1. Save mid-run checkpoint if currently in a saveable solo run
   if (
+    !wasInDuel &&
     typeof runPersistence !== 'undefined' &&
     runPersistence &&
     typeof runPersistence.saveRun === 'function' &&
@@ -588,7 +668,9 @@ function returnToTitleScreen() {
     'info-sheet-modal',
     'gameover-modal',
     'debug-menu-modal',
-    'tutorial-overlay'
+    'tutorial-overlay',
+    'duel-lobby-modal',
+    'duel-round-modal'
   ];
   modalsToHide.forEach((id) => {
     const el = document.getElementById(id);
@@ -640,6 +722,7 @@ function returnToTitleScreen() {
   });
 
   syncTitleSavedRunBadge();
+  if (typeof syncTitleDailyBadgeUI === 'function') syncTitleDailyBadgeUI();
 
   if (typeof enableTitleTokensSecretInteraction === 'function') {
     enableTitleTokensSecretInteraction();

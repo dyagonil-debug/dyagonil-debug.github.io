@@ -136,6 +136,130 @@ const C4_MEDALLION_SPECS = {
     dead_weight: [
       '#a855f7', '#78716c', '#4c1d95',
       '<polygon points="16,46 20,24 32,18 44,24 48,46" fill="url(#grad)" stroke="#c4b5fd" stroke-width="2" stroke-linejoin="round"/><path d="M27 18 C27 12, 37 12, 37 18" stroke="#e9d5ff" stroke-width="2.5" fill="none"/><path d="M28 31 L36 39 M36 31 L28 39" stroke="#f43f5e" stroke-width="2.5" stroke-linecap="round"/>'
+    ],
+    chalk_line: [
+      "#38bdf8", "#fef08a", "#0284c7",
+      "<line x1=\"14\" y1=\"48\" x2=\"50\" y2=\"16\" stroke=\"#f8fafc\" stroke-width=\"2.6\" stroke-dasharray=\"4 2\" stroke-linecap=\"round\"/><circle cx=\"22\" cy=\"41\" r=\"6\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"1.8\"/><polygon points=\"46,14 53,15 50,22\" fill=\"#fde047\"/><path d=\"M30 24 L34 20 M38 34 L42 30\" stroke=\"#38bdf8\" stroke-width=\"2\" stroke-linecap=\"round\"/>"
+    ],
+    miner_canary: [
+      "#fde047", "#facc15", "#ca8a04",
+      "<path d=\"M20 22 A12 12 0 0 1 44 22 V46 H20 Z\" stroke=\"#fde047\" stroke-width=\"2.2\" fill=\"#1c1917\"/><line x1=\"28\" y1=\"12\" x2=\"28\" y2=\"46\" stroke=\"#fde047\" stroke-width=\"1.3\" opacity=\"0.65\"/><line x1=\"36\" y1=\"12\" x2=\"36\" y2=\"46\" stroke=\"#fde047\" stroke-width=\"1.3\" opacity=\"0.65\"/><ellipse cx=\"32\" cy=\"34\" rx=\"6.5\" ry=\"5\" fill=\"url(#grad)\"/><circle cx=\"35\" cy=\"32\" r=\"1.4\" fill=\"#09070d\"/><polygon points=\"38,33 43,34 38,36\" fill=\"#f97316\"/>"
+    ],
+    flint_striker: [
+      "#f97316", "#fde047", "#dc2626",
+      "<polygon points=\"16,38 26,22 34,28 24,44\" fill=\"#94a3b8\" stroke=\"#f8fafc\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><polygon points=\"32,24 46,18 48,32 36,36\" fill=\"url(#grad)\" stroke=\"#fef3c7\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><path d=\"M31 33 L26 48 M34 34 L38 49 M36 31 L48 42\" stroke=\"#fde047\" stroke-width=\"2.3\" stroke-linecap=\"round\"/>"
+    ],
+    piton_spike: [
+      "#cbd5e1", "#e2e8f0", "#475569",
+      "<polygon points=\"28,16 36,16 33,48 31,48\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><circle cx=\"38\" cy=\"22\" r=\"5.5\" stroke=\"#fbbf24\" stroke-width=\"2.5\" fill=\"none\"/><path d=\"M22 16 H40\" stroke=\"#94a3b8\" stroke-width=\"3\" stroke-linecap=\"round\"/>"
+    ],
+    copper_diviner: [
+      "#fb923c", "#fde047", "#9a3412",
+      "<path d=\"M18 48 L32 28 L46 48 M32 28 V14\" stroke=\"url(#grad)\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><circle cx=\"32\" cy=\"13\" r=\"3.5\" fill=\"#38bdf8\" stroke=\"#ffffff\" stroke-width=\"1.4\"/><path d=\"M23 18 Q32 10 41 18\" stroke=\"#fde047\" stroke-width=\"1.8\" fill=\"none\"/>"
+    ],
+    bat_whistle: [
+      "#c084fc", "#e879f9", "#581c87",
+      "<rect x=\"14\" y=\"27\" width=\"24\" height=\"10\" rx=\"4\" fill=\"url(#grad)\" stroke=\"#f5d0fe\" stroke-width=\"1.8\"/><circle cx=\"20\" cy=\"32\" r=\"2.2\" fill=\"#09070d\"/><path d=\"M41 24 A10 10 0 0 1 41 40 M46 19 A16 16 0 0 1 46 45\" stroke=\"#fde047\" stroke-width=\"2.2\" stroke-linecap=\"round\" fill=\"none\"/>"
+    ],
+    shale_wedge: [
+      "#94a3b8", "#fbbf24", "#334155",
+      "<polygon points=\"14,42 50,34 50,46 14,46\" fill=\"url(#grad)\" stroke=\"#fef3c7\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><circle cx=\"32\" cy=\"24\" r=\"7\" fill=\"#2dd4bf\" stroke=\"#ccfbf1\" stroke-width=\"1.6\"/><path d=\"M24 22 L40 26 M38 18 L26 30\" stroke=\"#09070d\" stroke-width=\"2\" stroke-linecap=\"round\"/>"
+    ],
+    cobweb_spindle: [
+      "#a855f7", "#e9d5ff", "#581c87",
+      "<line x1=\"32\" y1=\"11\" x2=\"32\" y2=\"53\" stroke=\"#fde047\" stroke-width=\"3\" stroke-linecap=\"round\"/><ellipse cx=\"32\" cy=\"32\" rx=\"10\" ry=\"15\" fill=\"url(#grad)\" stroke=\"#f3e8ff\" stroke-width=\"1.8\"/><path d=\"M14 22 L50 42 M50 22 L14 42\" stroke=\"#e9d5ff\" stroke-width=\"1.4\" opacity=\"0.85\"/>"
+    ],
+    fool_magnet: [
+      "#fbbf24", "#facc15", "#78716c",
+      "<path d=\"M18 22 H28 V34 C28 39, 36 39, 36 34 V22 H46 V35 C46 47, 18 47, 18 35 Z\" fill=\"url(#grad)\" stroke=\"#fef9c3\" stroke-width=\"1.8\"/><rect x=\"18\" y=\"16\" width=\"10\" height=\"6\" fill=\"#94a3b8\"/><rect x=\"36\" y=\"16\" width=\"10\" height=\"6\" fill=\"#94a3b8\"/>"
+    ],
+    lantern_oil: [
+      "#f97316", "#fbbf24", "#b91c1c",
+      "<path d=\"M16 36 C18 45, 42 45, 48 34 L42 30 H22 Z\" fill=\"url(#grad)\" stroke=\"#fef3c7\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><path d=\"M46 28 C50 22, 46 15, 42 22 C40 25, 43 29, 46 28 Z\" fill=\"#fde047\"/><circle cx=\"20\" cy=\"33\" r=\"4\" stroke=\"#fbbf24\" stroke-width=\"2\" fill=\"none\"/>"
+    ],
+    seismic_tambourine: [
+      "#f59e0b", "#fde047", "#b45309",
+      "<circle cx=\"32\" cy=\"32\" r=\"16\" fill=\"#1c1917\" stroke=\"url(#grad)\" stroke-width=\"4\"/><circle cx=\"32\" cy=\"15\" r=\"3\" fill=\"#fef08a\"/><circle cx=\"47\" cy=\"25\" r=\"3\" fill=\"#fef08a\"/><circle cx=\"47\" cy=\"39\" r=\"3\" fill=\"#fef08a\"/><circle cx=\"17\" cy=\"25\" r=\"3\" fill=\"#fef08a\"/><circle cx=\"17\" cy=\"39\" r=\"3\" fill=\"#fef08a\"/>"
+    ],
+    mushroom_ring: [
+      "#2dd4bf", "#5eead4", "#0f766e",
+      "<ellipse cx=\"32\" cy=\"40\" rx=\"18\" ry=\"7\" stroke=\"#fde047\" stroke-width=\"2\" stroke-dasharray=\"4 3\" fill=\"none\"/><path d=\"M16 32 C16 24, 28 24, 28 32 Z\" fill=\"url(#grad)\"/><rect x=\"20.5\" y=\"32\" width=\"3\" height=\"7\" fill=\"#fef3c7\"/><path d=\"M36 30 C36 22, 48 22, 48 30 Z\" fill=\"url(#grad)\"/><rect x=\"40.5\" y=\"30\" width=\"3\" height=\"7\" fill=\"#fef3c7\"/><path d=\"M25 24 C25 15, 39 15, 39 24 Z\" fill=\"#fbbf24\"/><rect x=\"30.5\" y=\"24\" width=\"3\" height=\"9\" fill=\"#fef3c7\"/>"
+    ],
+    slag_ladle: [
+      "#fb923c", "#fde047", "#c2410c",
+      "<line x1=\"14\" y1=\"18\" x2=\"34\" y2=\"32\" stroke=\"#94a3b8\" stroke-width=\"3.5\" stroke-linecap=\"round\"/><path d=\"M28 32 H48 C48 43, 28 43, 28 32 Z\" fill=\"#475569\" stroke=\"#e2e8f0\" stroke-width=\"1.8\"/><path d=\"M38 38 C36 44, 42 49, 38 52\" stroke=\"url(#grad)\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"/>"
+    ],
+    grappling_hook: [
+      "#38bdf8", "#fbbf24", "#0369a1",
+      "<line x1=\"32\" y1=\"12\" x2=\"32\" y2=\"38\" stroke=\"#fde047\" stroke-width=\"3\" stroke-dasharray=\"3 2\"/><path d=\"M32 38 C24 44, 18 38, 20 30 M32 38 C40 44, 46 38, 44 30 M32 38 V48\" stroke=\"url(#grad)\" stroke-width=\"3.2\" stroke-linecap=\"round\" fill=\"none\"/><circle cx=\"32\" cy=\"14\" r=\"3.5\" fill=\"#fbbf24\"/>"
+    ],
+    prism_lens: [
+      "#38bdf8", "#e879f9", "#0284c7",
+      "<polygon points=\"32,14 48,44 16,44\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><line x1=\"10\" y1=\"30\" x2=\"24\" y2=\"30\" stroke=\"#fef08a\" stroke-width=\"2.5\"/><line x1=\"40\" y1=\"27\" x2=\"54\" y2=\"22\" stroke=\"#f43f5e\" stroke-width=\"2\"/><line x1=\"41\" y1=\"31\" x2=\"54\" y2=\"31\" stroke=\"#4ade80\" stroke-width=\"2\"/><line x1=\"42\" y1=\"35\" x2=\"54\" y2=\"40\" stroke=\"#38bdf8\" stroke-width=\"2\"/>"
+    ],
+    centrifuge_drum: [
+      "#fbbf24", "#94a3b8", "#b45309",
+      "<ellipse cx=\"32\" cy=\"32\" rx=\"16\" ry=\"12\" fill=\"#1e293b\" stroke=\"url(#grad)\" stroke-width=\"2.5\"/><path d=\"M20 32 C24 24, 40 24, 44 32\" stroke=\"#38bdf8\" stroke-width=\"2.2\" fill=\"none\"/><circle cx=\"26\" cy=\"33\" r=\"3.5\" fill=\"#fbbf24\"/><circle cx=\"39\" cy=\"31\" r=\"3.5\" fill=\"#94a3b8\"/>"
+    ],
+    leech_jar: [
+      "#f43f5e", "#fb7185", "#881337",
+      "<rect x=\"23\" y=\"13\" width=\"18\" height=\"5\" rx=\"1.5\" fill=\"#d97706\"/><rect x=\"19\" y=\"18\" width=\"26\" height=\"32\" rx=\"5\" fill=\"#1f1218\" stroke=\"url(#grad)\" stroke-width=\"2.2\"/><path d=\"M25 28 C29 24, 33 34, 38 29\" stroke=\"#f43f5e\" stroke-width=\"3.5\" stroke-linecap=\"round\" fill=\"none\"/><path d=\"M26 40 C31 36, 35 44, 40 39\" stroke=\"#fb7185\" stroke-width=\"3.5\" stroke-linecap=\"round\" fill=\"none\"/>"
+    ],
+    powder_charge: [
+      "#ef4444", "#f97316", "#991b1b",
+      "<rect x=\"18\" y=\"22\" width=\"8\" height=\"24\" rx=\"2\" fill=\"url(#grad)\" stroke=\"#fecaca\" stroke-width=\"1.4\"/><rect x=\"28\" y=\"22\" width=\"8\" height=\"24\" rx=\"2\" fill=\"url(#grad)\" stroke=\"#fecaca\" stroke-width=\"1.4\"/><rect x=\"38\" y=\"22\" width=\"8\" height=\"24\" rx=\"2\" fill=\"url(#grad)\" stroke=\"#fecaca\" stroke-width=\"1.4\"/><line x1=\"16\" y1=\"34\" x2=\"48\" y2=\"34\" stroke=\"#fde047\" stroke-width=\"2.8\"/><path d=\"M32 22 Q34 14 41 13\" stroke=\"#fef08a\" stroke-width=\"2.2\" fill=\"none\"/><circle cx=\"42\" cy=\"13\" r=\"3\" fill=\"#fde047\"/>"
+    ],
+    mirror_shard: [
+      "#e2e8f0", "#38bdf8", "#64748b",
+      "<polygon points=\"20,14 44,18 48,48 16,44\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><line x1=\"24\" y1=\"22\" x2=\"38\" y2=\"40\" stroke=\"#ffffff\" stroke-width=\"2\" opacity=\"0.85\"/><path d=\"M12 32 H20 M44 32 H52\" stroke=\"#fde047\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>"
+    ],
+    gold_pan: [
+      "#fde047", "#f59e0b", "#78350f",
+      "<ellipse cx=\"32\" cy=\"34\" rx=\"19\" ry=\"10\" fill=\"url(#grad)\" stroke=\"#fef3c7\" stroke-width=\"2\"/><ellipse cx=\"32\" cy=\"32\" rx=\"13\" ry=\"6\" fill=\"#0f172a\"/><circle cx=\"28\" cy=\"32\" r=\"2.6\" fill=\"#fde047\"/><circle cx=\"35\" cy=\"34\" r=\"2.2\" fill=\"#fde047\"/><circle cx=\"33\" cy=\"29\" r=\"1.9\" fill=\"#fde047\"/>"
+    ],
+    tesla_pylon: [
+      "#38bdf8", "#fde047", "#0284c7",
+      "<line x1=\"32\" y1=\"18\" x2=\"32\" y2=\"50\" stroke=\"#f59e0b\" stroke-width=\"4\"/><ellipse cx=\"32\" cy=\"22\" rx=\"11\" ry=\"3.5\" stroke=\"#38bdf8\" stroke-width=\"2\" fill=\"none\"/><ellipse cx=\"32\" cy=\"30\" rx=\"8\" ry=\"2.8\" stroke=\"#38bdf8\" stroke-width=\"2\" fill=\"none\"/><circle cx=\"32\" cy=\"15\" r=\"4.5\" fill=\"url(#grad)\"/><polyline points=\"16,24 25,18 22,28 31,20\" stroke=\"#fef08a\" stroke-width=\"2\" fill=\"none\"/><polyline points=\"48,24 39,18 42,28 33,20\" stroke=\"#fef08a\" stroke-width=\"2\" fill=\"none\"/>"
+    ],
+    sandworm_lure: [
+      "#f97316", "#fbbf24", "#7c2d12",
+      "<path d=\"M16 46 C18 24, 46 24, 48 46\" stroke=\"url(#grad)\" stroke-width=\"8\" stroke-linecap=\"round\" fill=\"none\"/><circle cx=\"32\" cy=\"28\" r=\"6\" fill=\"#09070d\" stroke=\"#fde047\" stroke-width=\"1.8\"/><polygon points=\"29,24 31,28 27,28\" fill=\"#ffffff\"/><polygon points=\"35,24 33,28 37,28\" fill=\"#ffffff\"/>"
+    ],
+    astral_compass: [
+      "#fde047", "#38bdf8", "#b45309",
+      "<circle cx=\"32\" cy=\"32\" r=\"17\" stroke=\"#fde047\" stroke-width=\"2.4\" fill=\"none\"/><ellipse cx=\"32\" cy=\"32\" rx=\"17\" ry=\"7\" stroke=\"#38bdf8\" stroke-width=\"1.8\" transform=\"rotate(-30 32 32)\" fill=\"none\"/><polygon points=\"32,16 36,28 48,32 36,36 32,48 28,36 16,32 28,28\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"1.2\"/>"
+    ],
+    vampiric_siphon: [
+      "#f43f5e", "#e11d48", "#4c0519",
+      "<polygon points=\"32,12 46,32 32,52 18,32\" fill=\"url(#grad)\" stroke=\"#fecdd3\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"32\" cy=\"32\" r=\"5.5\" fill=\"#fbbf24\" stroke=\"#ffffff\" stroke-width=\"1.5\"/><path d=\"M12 24 C18 18, 22 24, 24 28 M52 24 C46 18, 42 24, 40 28\" stroke=\"#fda4af\" stroke-width=\"2.2\" stroke-linecap=\"round\" fill=\"none\"/>"
+    ],
+    tectonic_press: [
+      "#f59e0b", "#cbd5e1", "#475569",
+      "<rect x=\"14\" y=\"28\" width=\"10\" height=\"16\" rx=\"2\" fill=\"url(#grad)\" stroke=\"#fef3c7\" stroke-width=\"1.5\"/><rect x=\"27\" y=\"24\" width=\"10\" height=\"20\" rx=\"2\" fill=\"url(#grad)\" stroke=\"#fef3c7\" stroke-width=\"1.5\"/><rect x=\"40\" y=\"28\" width=\"10\" height=\"16\" rx=\"2\" fill=\"url(#grad)\" stroke=\"#fef3c7\" stroke-width=\"1.5\"/><line x1=\"19\" y1=\"13\" x2=\"19\" y2=\"28\" stroke=\"#fbbf24\" stroke-width=\"3\"/><line x1=\"32\" y1=\"13\" x2=\"32\" y2=\"24\" stroke=\"#fbbf24\" stroke-width=\"3\"/><line x1=\"45\" y1=\"13\" x2=\"45\" y2=\"28\" stroke=\"#fbbf24\" stroke-width=\"3\"/>"
+    ],
+    twin_eclipse: [
+      "#fde047", "#a855f7", "#d97706",
+      "<circle cx=\"24\" cy=\"32\" r=\"11\" fill=\"#fbbf24\" stroke=\"#fef9c3\" stroke-width=\"2\"/><circle cx=\"40\" cy=\"32\" r=\"11\" fill=\"#1e1b24\" stroke=\"#fde047\" stroke-width=\"2.2\"/><path d=\"M36 22 A11 11 0 0 1 36 42\" stroke=\"#c084fc\" stroke-width=\"2\" fill=\"none\"/>"
+    ],
+    chronos_rewind: [
+      "#2dd4bf", "#fde047", "#0f766e",
+      "<polygon points=\"18,14 46,14 34,32 46,50 18,50 30,32\" fill=\"url(#grad)\" stroke=\"#fef9c3\" stroke-width=\"2\" stroke-linejoin=\"round\"/><line x1=\"14\" y1=\"28\" x2=\"50\" y2=\"36\" stroke=\"#f43f5e\" stroke-width=\"2.8\" stroke-linecap=\"round\"/>"
+    ],
+    philosopher_stone: [
+      "#f43f5e", "#fde047", "#9f1239",
+      "<circle cx=\"32\" cy=\"32\" r=\"18\" stroke=\"#fde047\" stroke-width=\"1.8\" fill=\"none\"/><polygon points=\"32,15 49,43 15,43\" stroke=\"#fde047\" stroke-width=\"1.6\" fill=\"none\"/><polygon points=\"32,20 42,33 32,46 22,33\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"1.8\"/>"
+    ],
+    void_singularity: [
+      "#a855f7", "#38bdf8", "#09070d",
+      "<ellipse cx=\"32\" cy=\"32\" rx=\"20\" ry=\"8\" stroke=\"#38bdf8\" stroke-width=\"2.4\" transform=\"rotate(-20 32 32)\" fill=\"none\"/><circle cx=\"32\" cy=\"32\" r=\"9.5\" fill=\"#09070d\" stroke=\"#fde047\" stroke-width=\"2.4\"/><path d=\"M12 22 L21 27 M52 42 L43 37\" stroke=\"#fbbf24\" stroke-width=\"2.2\" stroke-linecap=\"round\"/>"
+    ],
+    ophanim_wheel: [
+      "#fde047", "#f97316", "#b91c1c",
+      "<ellipse cx=\"32\" cy=\"32\" rx=\"18\" ry=\"8\" stroke=\"url(#grad)\" stroke-width=\"3.2\" transform=\"rotate(35 32 32)\" fill=\"none\"/><ellipse cx=\"32\" cy=\"32\" rx=\"18\" ry=\"8\" stroke=\"url(#grad)\" stroke-width=\"3.2\" transform=\"rotate(-35 32 32)\" fill=\"none\"/><circle cx=\"32\" cy=\"32\" r=\"5\" fill=\"#38bdf8\" stroke=\"#ffffff\" stroke-width=\"1.6\"/>"
+    ],
+    ragnarok_anvil: [
+      "#fbbf24", "#f43f5e", "#78350f",
+      "<rect x=\"16\" y=\"16\" width=\"32\" height=\"16\" rx=\"3\" fill=\"url(#grad)\" stroke=\"#fef08a\" stroke-width=\"2.2\"/><line x1=\"32\" y1=\"32\" x2=\"32\" y2=\"52\" stroke=\"#fde047\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><polygon points=\"28,20 36,20 32,28\" fill=\"#fef08a\"/>"
     ]
   },
 
@@ -251,6 +375,70 @@ const C4_MEDALLION_SPECS = {
     alkahest_vial: [
       '#a3e635', '#2dd4bf', '#3b0764',
       '<rect x="27" y="12" width="10" height="5" rx="1.5" fill="#fbbf24"/><polygon points="27,17 37,17 45,34 39,50 25,50 19,34" fill="url(#grad)" stroke="#ecfccb" stroke-width="2" stroke-linejoin="round"/><circle cx="32" cy="36" r="4.5" fill="#fde047"/>'
+    ],
+    miner_helmet: [
+      "#fde047", "#f59e0b", "#78350f",
+      "<path d=\"M14 38 C14 21, 50 21, 50 38 Z\" fill=\"url(#grad)\" stroke=\"#fef3c7\" stroke-width=\"2\"/><path d=\"M11 38 H53\" stroke=\"#fbbf24\" stroke-width=\"3.5\" stroke-linecap=\"round\"/><circle cx=\"32\" cy=\"26\" r=\"5\" fill=\"#fef08a\" stroke=\"#09070d\" stroke-width=\"1.5\"/>"
+    ],
+    tin_lunchbox: [
+      "#94a3b8", "#cbd5e1", "#475569",
+      "<rect x=\"15\" y=\"23\" width=\"34\" height=\"24\" rx=\"4\" fill=\"url(#grad)\" stroke=\"#f8fafc\" stroke-width=\"2\"/><path d=\"M25 23 V18 C25 15, 39 15, 39 18 V23\" stroke=\"#fbbf24\" stroke-width=\"2.5\" fill=\"none\"/><line x1=\"15\" y1=\"33\" x2=\"49\" y2=\"33\" stroke=\"#334155\" stroke-width=\"2\"/><circle cx=\"32\" cy=\"33\" r=\"3\" fill=\"#fbbf24\"/>"
+    ],
+    lodestone_ring: [
+      "#38bdf8", "#cbd5e1", "#0369a1",
+      "<circle cx=\"32\" cy=\"35\" r=\"12\" stroke=\"url(#grad)\" stroke-width=\"4.5\" fill=\"none\"/><polygon points=\"25,21 39,21 35,14 29,14\" fill=\"#f43f5e\" stroke=\"#ffffff\" stroke-width=\"1.5\"/>"
+    ],
+    chalk_pouch: [
+      "#fb923c", "#f97316", "#7c2d12",
+      "<path d=\"M21 20 H43 L46 44 C46 48, 41 50, 32 50 C23 50, 18 48, 18 44 Z\" fill=\"url(#grad)\" stroke=\"#ffedd5\" stroke-width=\"2\"/><ellipse cx=\"32\" cy=\"20\" rx=\"11\" ry=\"3.5\" fill=\"#f8fafc\"/><path d=\"M43 24 C49 24, 49 32, 44 33\" stroke=\"#fde047\" stroke-width=\"2.2\" fill=\"none\"/>"
+    ],
+    spore_filter: [
+      "#a3e635", "#4ade80", "#334155",
+      "<path d=\"M20 26 C20 18, 44 18, 44 26 L47 40 C47 45, 17 45, 17 40 Z\" fill=\"url(#grad)\" stroke=\"#ecfccb\" stroke-width=\"2\"/><circle cx=\"24\" cy=\"37\" r=\"5.5\" fill=\"#1e293b\" stroke=\"#fde047\" stroke-width=\"1.8\"/><circle cx=\"40\" cy=\"37\" r=\"5.5\" fill=\"#1e293b\" stroke=\"#fde047\" stroke-width=\"1.8\"/>"
+    ],
+    brass_sextant: [
+      "#fbbf24", "#fde047", "#92400e",
+      "<path d=\"M16 18 L46 18 L16 48 Z\" stroke=\"url(#grad)\" stroke-width=\"3\" fill=\"none\" stroke-linejoin=\"round\"/><path d=\"M40 18 A24 24 0 0 1 16 42\" stroke=\"#38bdf8\" stroke-width=\"2.5\" fill=\"none\"/><line x1=\"16\" y1=\"18\" x2=\"42\" y2=\"42\" stroke=\"#fde047\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>"
+    ],
+    smuggler_dice: [
+      "#e879f9", "#fde047", "#6b21a8",
+      "<rect x=\"14\" y=\"20\" width=\"17\" height=\"17\" rx=\"3.5\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"1.8\"/><circle cx=\"22.5\" cy=\"28.5\" r=\"2.2\" fill=\"#09070d\"/><rect x=\"33\" y=\"27\" width=\"17\" height=\"17\" rx=\"3.5\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"1.8\"/><circle cx=\"38\" cy=\"32\" r=\"1.8\" fill=\"#09070d\"/><circle cx=\"45\" cy=\"39\" r=\"1.8\" fill=\"#09070d\"/>"
+    ],
+    spider_brooch: [
+      "#a855f7", "#f43f5e", "#3b0764",
+      "<ellipse cx=\"32\" cy=\"35\" rx=\"7\" ry=\"9\" fill=\"url(#grad)\" stroke=\"#f5d0fe\" stroke-width=\"1.8\"/><circle cx=\"32\" cy=\"23\" r=\"4.5\" fill=\"#1e1b24\" stroke=\"#f5d0fe\" stroke-width=\"1.5\"/><path d=\"M25 28 L14 20 M25 33 L12 33 M25 38 L15 46 M39 28 L50 20 M39 33 L52 33 M39 38 L49 46\" stroke=\"#e9d5ff\" stroke-width=\"2\" stroke-linecap=\"round\"/>"
+    ],
+    quicksilver_hourglass: [
+      "#38bdf8", "#e2e8f0", "#0284c7",
+      "<path d=\"M20 14 H44 M20 50 H44\" stroke=\"#fbbf24\" stroke-width=\"3\" stroke-linecap=\"round\"/><polygon points=\"22,17 42,17 34,32 42,47 22,47 30,32\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><circle cx=\"32\" cy=\"41\" r=\"3.5\" fill=\"#38bdf8\"/>"
+    ],
+    blast_goggles: [
+      "#f97316", "#38bdf8", "#7c2d12",
+      "<path d=\"M11 32 H53\" stroke=\"#78350f\" stroke-width=\"4\"/><circle cx=\"23\" cy=\"32\" r=\"9\" fill=\"url(#grad)\" stroke=\"#fbbf24\" stroke-width=\"2.8\"/><circle cx=\"41\" cy=\"32\" r=\"9\" fill=\"url(#grad)\" stroke=\"#fbbf24\" stroke-width=\"2.8\"/>"
+    ],
+    gilded_pickaxe_head: [
+      "#fde047", "#fbbf24", "#b45309",
+      "<path d=\"M14 26 C26 14, 38 14, 50 26 C40 23, 24 23, 14 26 Z\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><rect x=\"29\" y=\"18\" width=\"6\" height=\"28\" rx=\"2\" fill=\"#92400e\" stroke=\"#fde047\" stroke-width=\"1.5\"/>"
+    ],
+    void_prism_monocle: [
+      "#c084fc", "#38bdf8", "#4c1d95",
+      "<circle cx=\"30\" cy=\"30\" r=\"14\" fill=\"url(#grad)\" stroke=\"#fde047\" stroke-width=\"2.6\"/><path d=\"M42 36 C48 40, 48 48, 42 52\" stroke=\"#fde047\" stroke-width=\"2.2\" fill=\"none\"/><polygon points=\"30,21 35,30 30,39 25,30\" fill=\"#ffffff\"/>"
+    ],
+    blood_anvil_crest: [
+      "#f43f5e", "#94a3b8", "#7f1d1d",
+      "<path d=\"M16 14 H48 V32 C48 44, 32 52, 32 52 C32 52, 16 44, 16 32 Z\" fill=\"url(#grad)\" stroke=\"#fecdd3\" stroke-width=\"2.2\"/><path d=\"M24 26 H40 L37 38 H27 Z\" fill=\"#09070d\" stroke=\"#fde047\" stroke-width=\"1.5\"/>"
+    ],
+    ouroboros_signet: [
+      "#4ade80", "#fde047", "#065f46",
+      "<circle cx=\"32\" cy=\"32\" r=\"16\" stroke=\"url(#grad)\" stroke-width=\"5\" stroke-dasharray=\"84 12\" fill=\"none\"/><polygon points=\"44,18 52,24 42,27\" fill=\"#fde047\"/><polygon points=\"32,24 38,32 32,40 26,32\" fill=\"#38bdf8\"/>"
+    ],
+    phoenix_cinder: [
+      "#fb923c", "#fde047", "#dc2626",
+      "<path d=\"M32 11 C40 20, 49 24, 46 38 C43 47, 36 52, 32 52 C28 52, 21 47, 18 38 C15 24, 24 20, 32 11 Z\" fill=\"url(#grad)\" stroke=\"#fef08a\" stroke-width=\"2\"/><path d=\"M22 30 L12 24 M42 30 L52 24\" stroke=\"#fde047\" stroke-width=\"2.8\" stroke-linecap=\"round\"/>"
+    ],
+    crown_of_magnificence: [
+      "#fde047", "#f59e0b", "#7e22ce",
+      "<polygon points=\"14,44 16,22 25,31 32,16 39,31 48,22 50,44\" fill=\"url(#grad)\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"32\" cy=\"35\" r=\"3.2\" fill=\"#38bdf8\"/><circle cx=\"22\" cy=\"37\" r=\"2.4\" fill=\"#f43f5e\"/><circle cx=\"42\" cy=\"37\" r=\"2.4\" fill=\"#4ade80\"/>"
     ]
   },
 
@@ -685,24 +873,64 @@ function patchGameCatalogsWithSVGIcons() {
     'floor-intro-boss-name'
   ]);
 
+  const nativeTextContentDesc = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+  function parseTrustedC4ImgTag(tagStr) {
+    if (!/^<img\s+[^>]*?\/?>/i.test(tagStr)) return null;
+    const body = tagStr.replace(/^<img\s+/i, "").replace(/\s*\/?>$/, "").trim();
+    const attrRe = /([a-zA-Z0-9_-]+)\s*=\s*"([^"]*)"/g;
+    const attrs = {};
+    let consumed = "";
+    let m;
+    while ((m = attrRe.exec(body)) !== null) {
+      const k = m[1].toLowerCase();
+      if (!["src", "class", "alt", "aria-hidden", "loading", "decoding"].includes(k)) return null;
+      attrs[k] = m[2];
+      consumed += m[0] + " ";
+    }
+    if (body.replace(attrRe, "").trim() !== "") return null;
+    if (!attrs.class || !/^c4-item-icon(?:\s+[a-z0-9_-]+)*$/i.test(attrs.class)) return null;
+    if (!attrs.src || !/^(?:\.\/assets\/icons\/[a-z0-9_\/-]+\.svg|data:image\/svg\+xml;(?:utf8|base64),[^<>"]+)$/i.test(attrs.src)) return null;
+    const img = document.createElement("img");
+    img.className = attrs.class;
+    img.src = attrs.src;
+    img.alt = attrs.alt || "";
+    img.setAttribute("aria-hidden", "true");
+    img.loading = "eager";
+    img.decoding = "async";
+    return img;
+  }
+
   iconElementIds.forEach((elId) => {
     const el = document.getElementById(elId);
     if (!el || el._c4IconPatched) return;
     el._c4IconPatched = true;
     Object.defineProperty(el, 'textContent', {
       get() {
-        return this.innerHTML;
+        return nativeTextContentDesc && nativeTextContentDesc.get
+          ? nativeTextContentDesc.get.call(this)
+          : '';
       },
       set(val) {
         const strVal = String(val ?? '');
+        if (this._c4LastRawVal === strVal && this.childNodes.length > 0) return;
+        this._c4LastRawVal = strVal;
+        while (this.firstChild) this.removeChild(this.firstChild);
         if (stripImgElementIds.has(elId)) {
           const cleanText = strVal.replace(/<img[^>]*>/gi, '').trim();
-          this.innerHTML = '';
           this.appendChild(document.createTextNode(cleanText));
         } else if (strVal.includes('<img')) {
-          this.innerHTML = strVal;
+          const parts = strVal.split(/(<img[^>]*>)/gi);
+          for (let i = 0; i < parts.length; i++) {
+            const p = parts[i];
+            if (!p) continue;
+            const safeImg = parseTrustedC4ImgTag(p);
+            if (safeImg) {
+              this.appendChild(safeImg);
+            } else {
+              this.appendChild(document.createTextNode(p));
+            }
+          }
         } else {
-          this.innerHTML = '';
           this.appendChild(document.createTextNode(strVal));
         }
       }

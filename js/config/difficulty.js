@@ -118,7 +118,7 @@ const DIFFICULTY_TIERS = {
     stabilityOffset: -2,
     bazaarPriceMultiplier: 1.35,
     rerollCost: 6,
-    slotExpandCost: 10,
+    slotExpandCost: 11,
     extraEnchantedSlots: 0,
     bossCooldownOffset: -1,
     preSpawnStones: 1,
@@ -146,44 +146,87 @@ function getActiveDifficulty() {
   return DIFFICULTY_TIERS[key];
 }
 
-function getScaledPrice(basePrice) {
+function getScaledPrice(basePrice, itemType = null) {
   const diff = getActiveDifficulty();
-  return Math.max(1, Math.round(basePrice * (diff.bazaarPriceMultiplier || 1.0)));
+  const mutMult = (typeof hasRunMutator === 'function' && hasRunMutator('gilded_veins')) ? 1.20 : 1.0;
+  const asc = typeof getAscensionLevel === 'function' ? getAscensionLevel() : 0;
+  const ascBaseMult = asc >= 3 ? 1.10 : 1.0;
+  const ascReserveMult = (asc >= 6 && itemType === 'reserve') ? 1.20 : 1.0;
+  return Math.max(1, Math.round(basePrice * (diff.bazaarPriceMultiplier || 1.0) * mutMult * ascBaseMult * ascReserveMult));
 }
 
-function getEffectiveBossInterval(arch) {
-  if (arch && arch.id === 'petrifier_archon') return 4;
-  return (arch && typeof arch.interval === 'number') ? arch.interval : 3;
+function getRelicSocketUpgradeCost() {
+  const diff = getActiveDifficulty();
+  const baseSocketCost = (diff && typeof diff.slotExpandCost === 'number') ? diff.slotExpandCost : 8;
+  const mutMult = (typeof hasRunMutator === 'function' && hasRunMutator('gilded_veins')) ? 1.20 : 1.0;
+  return Math.max(1, Math.round(baseSocketCost * mutMult));
+}
+
+function getGambitResaleValue(gambitId) {
+  const g = (typeof GAMBIT_CATALOG !== 'undefined' && gambitId) ? GAMBIT_CATALOG[gambitId] : null;
+  const basePrice = (g && typeof g.price === 'number') ? g.price : 8;
+  return Math.max(3, Math.round(basePrice * 0.35));
+}
+
+function getEffectiveBossInterval(arch, diffOverride = null) {
+  const baseInterval = (arch && arch.id === 'petrifier_archon')
+    ? 4
+    : ((arch && typeof arch.interval === 'number') ? arch.interval : 3);
+  const diff = diffOverride || (typeof getActiveDifficulty === 'function' ? getActiveDifficulty() : null);
+  const offset = (diff && typeof diff.bossCooldownOffset === 'number') ? diff.bossCooldownOffset : 0;
+  const mutOffset = (typeof hasRunMutator === 'function' && hasRunMutator('leyline_surge')) ? -1 : 0;
+  const ascOffset = (typeof getAscensionLevel === 'function' && getAscensionLevel() >= 7) ? -1 : 0;
+  return Math.max(2, baseInterval + offset + mutOffset + ascOffset);
+}
+
+function getEndlessBossForCycle(cycle) {
+  const actKeys = ['EASY', 'MEDIUM', 'HARD', 'ACT4', 'FINAL'];
+  const allBosses = actKeys.flatMap((k) => (BOSS_POOLS_BY_ACT[k] || []));
+  if (allBosses.length === 0) return BOSS_POOLS_BY_ACT.FINAL[0];
+  const pool = (typeof state !== 'undefined' && Array.isArray(state.shuffledEndlessBossPool) && state.shuffledEndlessBossPool.length > 0)
+    ? state.shuffledEndlessBossPool
+    : allBosses;
+  return pool[(Math.max(1, cycle) - 1) % pool.length];
+}
+
+function formatBossRuleWithInterval(ruleText, arch, diffOverride = null) {
+  if (!ruleText || typeof ruleText !== 'string') return '';
+  const effInterval = getEffectiveBossInterval(arch, diffOverride);
+  return ruleText.replace(/Every \d+ turns,/gi, `Every ${effInterval} turns,`);
 }
 
 function getFloorConfig(floorIdx) {
   const floorNum = floorIdx + 1;
-  const isBoss = isBossFloorIndex(floorIdx);
-  const isPreBoss = isPreBossFloorIndex(floorIdx);
+  const endlessInfo = typeof getEndlessCycleInfo === 'function' ? getEndlessCycleInfo(floorIdx) : null;
+  const isEndlessFloor = !!endlessInfo;
+  const isBoss = isBossFloorIndex(floorIdx, isEndlessFloor);
+  const isPreBoss = isPreBossFloorIndex(floorIdx, isEndlessFloor);
   const diff = getActiveDifficulty();
+  const asc = typeof getAscensionLevel === 'function' ? getAscensionLevel() : 0;
   const clampedIdx = Math.max(0, Math.min(floorIdx, TOTAL_FLOORS - 1));
 
-  // Disable Boss final-HP phase enrage on Easy mode so Bosses stay approachable;
-  // allow Hard Act IV/V D8 Bosses to enrage up to D9 on their final HP heart!
+  // Disable Boss final-HP phase enrage on Easy mode; A5 grants +1 ply on Vanguards/Bosses (capped at D9)
   const isEasy = diff.id === 'EASY';
   const phaseEnrage = (!isEasy && isBoss && typeof state !== 'undefined' && state.bossMaxHp > 1 && state.bossHp === 1) ? 1 : 0;
-  const maxAllowedDepth = diff.id === 'HARD' ? 9 : 8;
-  const depth = Math.min(maxAllowedDepth, diff.depthByFloor[clampedIdx] + phaseEnrage);
+  const ascDepthBonus = (asc >= 5 && (isBoss || isPreBoss)) ? 1 : 0;
+  const endlessDepthBonus = isEndlessFloor ? Math.min(2, Math.floor((endlessInfo.cycle + 1) / 2)) : 0;
+  const maxAllowedDepth = (diff.id === 'HARD' || asc >= 5 || isEndlessFloor) ? 9 : 8;
+  const depth = Math.min(9, Math.min(maxAllowedDepth, diff.depthByFloor[clampedIdx] + ascDepthBonus + endlessDepthBonus + phaseEnrage));
 
-  const rawBlunder = diff.blunderByFloor[clampedIdx] ?? diff.blunderChance ?? 0;
+  const rawBlunder = isEndlessFloor ? 0 : (diff.blunderByFloor[clampedIdx] ?? diff.blunderChance ?? 0);
   const floorBlunderRate = rawBlunder * (phaseEnrage ? 0.35 : 1.0);
 
-  const rawMissBlock = diff.missBlockByFloor[clampedIdx] ?? diff.missBlockChance ?? 0;
+  const rawMissBlock = isEndlessFloor ? 0 : (diff.missBlockByFloor[clampedIdx] ?? diff.missBlockChance ?? 0);
   const floorMissBlockRate = (isBoss && !isEasy) ? 0 : (rawMissBlock * (phaseEnrage ? 0.0 : 1.0));
 
-  const rawMissWin = (diff.missWinByFloor && diff.missWinByFloor[clampedIdx] !== undefined)
+  const rawMissWin = isEndlessFloor ? 0 : ((diff.missWinByFloor && diff.missWinByFloor[clampedIdx] !== undefined)
     ? diff.missWinByFloor[clampedIdx]
-    : (diff.missWinRate || 0);
+    : (diff.missWinRate || 0));
   const floorMissWinRate = phaseEnrage ? 0 : rawMissWin;
 
-  const rawEvalNoise = (diff.evalNoiseByFloor && diff.evalNoiseByFloor[clampedIdx] !== undefined)
+  const rawEvalNoise = isEndlessFloor ? 0 : ((diff.evalNoiseByFloor && diff.evalNoiseByFloor[clampedIdx] !== undefined)
     ? diff.evalNoiseByFloor[clampedIdx]
-    : (diff.evalNoiseRange || 0);
+    : (diff.evalNoiseRange || 0));
   const floorEvalNoise = phaseEnrage ? Math.round(rawEvalNoise * 0.5) : rawEvalNoise;
 
   const aiPrecisionPct = Math.round((1 - floorBlunderRate) * 100);
@@ -193,15 +236,53 @@ function getFloorConfig(floorIdx) {
     ? getResolvedLoadoutKit(state.loadoutId, state.difficulty)
     : null;
   const loadoutStabOffset = loadoutKit ? (loadoutKit.stabilityOffset || 0) : 0;
-  const baseStability = Math.max(5, rawStability + (diff.stabilityOffset || 0) + loadoutStabOffset);
+  const mutStabOffset =
+    ((typeof hasRunMutator === 'function' && hasRunMutator('volatile_strata')) ? -2 : 0) +
+    ((typeof hasRunMutator === 'function' && hasRunMutator('arachnid_nest')) ? 3 : 0);
+  const endlessStabOffset = isEndlessFloor ? -Math.min(3, Math.floor((endlessInfo.cycle - 1) / 2)) : 0;
+  const stabilityFloor = isEndlessFloor ? 6 : 5;
+  const baseStability = Math.max(stabilityFloor, rawStability + (diff.stabilityOffset || 0) + loadoutStabOffset + mutStabOffset + endlessStabOffset);
 
   if (!isBoss) {
     const sentinelIdx = floorIdx - Math.floor(floorIdx / 3);
     const sName = SENTINEL_NAMES[sentinelIdx % SENTINEL_NAMES.length];
+    if (isEndlessFloor) {
+      const isDeepFork = endlessInfo.slot === 1;
+      const roleLabel = isDeepFork
+        ? (endlessInfo.isCylinderElite ? 'Cylinder Elite' : 'Deep Fork Elite')
+        : 'Echo Vanguard';
+      return {
+        floor: floorNum,
+        isBoss: false,
+        isPreBoss: isDeepFork,
+        isEndlessFloor: true,
+        endlessCycle: endlessInfo.cycle,
+        endlessRole: isDeepFork ? 'deep_fork_elite' : 'echo_vanguard',
+        useCylinderArena: endlessInfo.isCylinderElite,
+        maxHp: 1,
+        boss: isDeepFork ? `🌀 ${sName} (${roleLabel})` : `⚔️ ${sName} (${roleLabel})`,
+        bossArchetype: null,
+        depth,
+        floorBlunderRate,
+        floorMissBlockRate,
+        floorMissWinRate,
+        floorEvalNoise,
+        aiPrecisionPct,
+        stability: baseStability,
+        telegraph: `Abyss Cycle ${endlessInfo.cycle} • ${roleLabel} (D${depth} • ${aiPrecisionPct}% IQ)`,
+        fullRule: `ENDLESS ABYSS CYCLE ${endlessInfo.cycle} (${roleLabel} • Floor ${floorNum} • D${depth}): ${
+          endlessInfo.isCylinderElite
+            ? 'Fought on a 12-column rotating Ethereal Cylinder with active Abyssal Affixes!'
+            : 'Warped abyssal cavern topology with active Abyssal Affixes!'
+        }`
+      };
+    }
+
     return {
       floor: floorNum,
       isBoss: false,
       isPreBoss,
+      isEndlessFloor: false,
       maxHp: 1,
       boss: isPreBoss ? `⚔️ ${sName} (Vanguard)` : sName,
       bossArchetype: null,
@@ -229,19 +310,27 @@ function getFloorConfig(floorIdx) {
     BOSS_POOLS_BY_ACT.ACT4[0],
     BOSS_POOLS_BY_ACT.FINAL[0]
   ];
-  const arch = (state.shuffledBossPool && state.shuffledBossPool[bossNumber])
-    ? state.shuffledBossPool[bossNumber]
-    : defaultPools[Math.min(defaultPools.length - 1, bossNumber)];
+  const arch = isEndlessFloor
+    ? getEndlessBossForCycle(endlessInfo.cycle)
+    : ((state.shuffledBossPool && state.shuffledBossPool[bossNumber])
+        ? state.shuffledBossPool[bossNumber]
+        : defaultPools[Math.min(defaultPools.length - 1, bossNumber)]);
   const effInterval = getEffectiveBossInterval(arch);
   const hpByBossIdx = [2, 3, 3, 4, 5];
-  const maxHp = arch.maxHp || hpByBossIdx[Math.min(4, bossNumber)] || 3;
+  const baseMaxHp = arch.maxHp || hpByBossIdx[Math.min(4, bossNumber)] || 3;
+  const ascHpBonus = (!isEndlessFloor && asc >= 7 && (bossNumber === 2 || bossNumber === 3)) ? 1 : 0;
+  const endlessHpBonus = isEndlessFloor ? Math.min(4, Math.floor(endlessInfo.cycle / 2)) : 0;
+  const maxHp = baseMaxHp + ascHpBonus + endlessHpBonus;
 
   return {
     floor: floorNum,
     isBoss: true,
     isPreBoss: false,
+    isEndlessFloor,
+    endlessCycle: isEndlessFloor ? endlessInfo.cycle : 0,
+    endlessRole: isEndlessFloor ? 'apex_boss' : null,
     maxHp,
-    boss: `${arch.icon} ${arch.name}`,
+    boss: isEndlessFloor ? `👑 ${arch.icon} Apex ${arch.name} (C${endlessInfo.cycle})` : `${arch.icon} ${arch.name}`,
     bossArchetype: arch,
     bossInterval: effInterval,
     depth,
@@ -252,7 +341,7 @@ function getFloorConfig(floorIdx) {
     aiPrecisionPct,
     stability: baseStability,
     telegraph: arch.shortTelegraph,
-    fullRule: `${arch.poolLabel.toUpperCase()} (${maxHp} HP Phases • AI Lv.${floorNum} D${depth} • Trigger every ${effInterval}T): ${arch.fullRule} Each Connect-4 you score depletes 1 Boss HP, calcifies your winning token into neutral Petrified Stone, and continues the battle on the same board until all ${maxHp} HP are depleted!`
+    fullRule: `${isEndlessFloor ? `APEX BOSS • CYCLE ${endlessInfo.cycle}` : arch.poolLabel.toUpperCase()} (${maxHp} HP Phases • AI Lv.${floorNum} D${depth} • Trigger every ${effInterval}T): ${formatBossRuleWithInterval(arch.fullRule, arch, diff)} Each Connect-4 you score depletes 1 Boss HP, calcifies your winning token into neutral Petrified Stone, and continues the battle on the same board until all ${maxHp} HP are depleted!`
   };
 }
 
@@ -262,7 +351,11 @@ if (typeof window !== 'undefined') {
     DIFFICULTY_TIERS,
     getActiveDifficulty,
     getScaledPrice,
+    getRelicSocketUpgradeCost,
+    getGambitResaleValue,
     getEffectiveBossInterval,
+    formatBossRuleWithInterval,
+    getEndlessBossForCycle,
     getFloorConfig
   });
 }

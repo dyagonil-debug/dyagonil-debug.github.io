@@ -1,6 +1,9 @@
 // ============================================================================
 // 14. PLAYABLE INTERACTIVE TUTORIAL ENGINE (js/ui/tutorial.js)
 // Realistic Tactical Puzzle: AI blocks every threat; Player wins via Same-Turn Combo
+// v76 Rework: Live 3D camera-projected board/column highlights, exact v70-v73 HUD
+// socket/card/pill mapping, light non-obscuring scrim, post-move "Tap for Next"
+// review pauses after each board action, and full pointer/touch/keyboard support.
 // ============================================================================
 
 const PLAYABLE_TUTORIAL_STEPS = [
@@ -9,6 +12,7 @@ const PLAYABLE_TUTORIAL_STEPS = [
     icon: '🪙',
     badge: 'TACTICAL TRAINING • STEP 1 OF 4',
     title: 'Claim a Gilded Slot & Build Pressure',
+    targetType: 'board',
     targetSelector: null,
     calloutPosition: 'top',
     promptText: '👉 Drop in Col 4',
@@ -19,54 +23,88 @@ const PLAYABLE_TUTORIAL_STEPS = [
     },
     body: `
       <p>Two <strong>Petrified Stones</strong> in <strong>Column 3</strong> split the center of the board. A glowing <strong class="text-amber-300">🪙 Gilded Slot (+$3 Gold)</strong> sits in <strong>Column 4</strong> above your Amber token.</p>
-      <p class="text-teal-300 font-semibold">🎯 Action: Drop a token into <strong>Column 4</strong> to claim <strong>+$3 Gold</strong> and stack a vertical threat! Watch the AI immediately cap your column to block you.</p>
-    `
+      <p class="text-teal-300 font-semibold">🎯 Action: Tap <strong>Column 4</strong> on the board to claim <strong>+$3 Gold</strong> and stack a vertical threat!</p>
+    `,
+    postMoveReview: {
+      badge: 'BOARD UPDATE • STEP 1 COMPLETE',
+      title: 'Gilded Slot Claimed — AI Blocked Vertically!',
+      promptText: 'Tap for Next →',
+      body: `
+        <p>You minted <strong class="text-amber-300">+$3 Gold</strong> from the Gilded Slot and took <strong>Row 2, Column 4</strong>.</p>
+        <p class="text-teal-300 font-semibold">Notice how the Grandmaster AI immediately capped <strong>Column 4</strong> to stop your vertical stack—and it already holds two stacked Teal tokens in <strong>Column 5</strong>.</p>
+      `
+    }
   },
   {
     id: 'step2_anvil_crush',
     icon: '⚓',
     badge: 'TACTICAL TRAINING • STEP 2 OF 4',
     title: 'Crush the AI Stack with Heavy Anvil',
-    targetSelector: '#reserve-pouch-container',
+    targetType: 'hud_then_board',
+    targetSelector: '#reserve-pouch-container [data-reserve-id="anvil"]',
+    fallbackSelector: '#reserve-pouch-container',
     calloutPosition: 'top',
-    promptText: '👉 Anvil on Col 5',
+    promptText: '👉 Tap Heavy Anvil',
+    armedPromptText: '👉 Drop Anvil: Col 5',
     expectedAction: {
       type: 'DROP_RESERVE',
       reserveId: 'anvil',
       col: 4, // 0-indexed Column 5 -> crushes AI at (r=1, c=4) and takes Row 2!
-      wrongReserveToast: 'Tap the ⚓ Heavy Anvil in your Reserve Pouch above your hand first!',
+      wrongReserveToast: 'Tap the ⚓ Heavy Anvil socket in your Reserve Pouch below first!',
       wrongColToast: 'Drop the ⚓ Heavy Anvil into Column 5 to crush the AI\'s Row 2 token!'
     },
     body: `
-      <p>The AI capped Column 4! Now look at <strong>Column 5</strong>: the AI has two stacked Teal tokens guarding Row 2 and building a vertical threat of its own.</p>
-      <p class="text-rose-300 font-semibold">🎯 Action: Tap <strong>⚓ Heavy Anvil</strong> in your Reserve Pouch, then drop it into <strong>Column 5</strong> to crush the top AI token and claim Row 2!</p>
-    `
+      <p>Look at <strong>Column 5</strong>: the AI has two stacked Teal tokens guarding Row 2 and building a vertical threat.</p>
+      <p class="text-rose-300 font-semibold">🎯 Action: Tap the glowing <strong>⚓ Heavy Anvil</strong> socket in your Reserve Pouch, then tap <strong>Column 5</strong> to crush the top AI token!</p>
+    `,
+    postMoveReview: {
+      badge: 'BOARD UPDATE • STEP 2 COMPLETE',
+      title: 'AI Stack Crushed — Row 2 Line Threat!',
+      promptText: 'Tap for Next →',
+      body: `
+        <p><strong>Heavy Anvil</strong> smashed the AI's Row 2 token (<strong class="text-amber-300">+$2 Gold</strong>) and claimed <strong>Row 2, Column 5</strong>.</p>
+        <p class="text-teal-300 font-semibold">The AI rushed to block <strong>Column 6</strong> on the right—so look at <strong>Row 2</strong>: you now hold <strong>Cols 2, 4, and 5</strong>, with only the Petrified Stones in <strong>Column 3</strong> between them!</p>
+      `
+    }
   },
   {
     id: 'step3_pickaxe_combo',
     icon: '⛏️',
     badge: 'TACTICAL TRAINING • STEP 3 OF 4',
     title: 'Execute a Same-Turn Arcane Combo!',
-    targetSelector: '#hand-container',
+    targetType: 'hud_then_board',
+    targetSelector: '#hand-container [data-card-id="pickaxe"]',
+    fallbackSelector: '#hand-container',
     calloutPosition: 'top',
-    promptText: '👉 Pickaxe on Col 3',
+    promptText: '👉 Tap Pickaxe Card',
+    armedPromptText: '👉 Cast Pickaxe: Col 3',
     expectedAction: {
       type: 'CAST_CARD',
       cardId: 'pickaxe',
       col: 2, // 0-indexed Column 3 -> shatters BOTH Stones at (0,2) & (1,2)!
-      wrongCardToast: 'Tap ⛏️ Spelunker\'s Pickaxe in your hand dock!',
+      wrongCardToast: 'Tap ⛏️ Spelunker\'s Pickaxe in your Arcane Hand below!',
       wrongColToast: 'Cast ⛏️ Spelunker\'s Pickaxe on Column 3 to shatter the Petrified Stones!'
     },
     body: `
-      <p>The AI blocked Column 6 so you can't extend right! Look at <strong>Row 2</strong>: you hold <strong>Cols 2, 4, and 5</strong>, with only the Petrified Stones in <strong>Column 3</strong> standing in your way.</p>
-      <p class="text-teal-300 font-semibold">🎯 Action: Casting cards <em>does not end your turn</em>! Tap <strong>⛏️ Spelunker's Pickaxe</strong> and cast it on <strong>Column 3</strong> to shatter both stones at once!</p>
-    `
+      <p>Only the two <strong>Petrified Stones</strong> in <strong>Column 3</strong> stand between your Row 2 pieces in <strong>Cols 2, 4, and 5</strong>.</p>
+      <p class="text-teal-300 font-semibold">🎯 Action: Arcane Cards are <em>free actions</em>! Tap <strong>⛏️ Spelunker's Pickaxe</strong>, then tap <strong>Column 3</strong> to shatter both stones at once!</p>
+    `,
+    postMoveReview: {
+      badge: 'BOARD UPDATE • STILL YOUR TURN!',
+      title: 'Stones Shattered — Winning Gap Opened!',
+      promptText: 'Tap for Next →',
+      body: `
+        <p>Shattering both stones triggered <strong class="text-amber-300">🐈‍⬛ Obsidian Cat (+$4 Gold)</strong> and dropped your top Column 3 token down to Row 1.</p>
+        <p class="text-amber-300 font-semibold">Because casting an Arcane Card does not end your turn, <strong>Row 2, Column 3</strong> is now wide open while it is still your move!</p>
+      `
+    }
   },
   {
     id: 'step4_winning_drop',
     icon: '🏆',
     badge: 'TACTICAL TRAINING • STEP 4 OF 4',
     title: 'Finish the Combo Before the AI Moves!',
+    targetType: 'board',
     targetSelector: null,
     calloutPosition: 'top',
     promptText: '👉 Drop in Col 3 to Win!',
@@ -76,16 +114,27 @@ const PLAYABLE_TUTORIAL_STEPS = [
       wrongColToast: 'Drop your token into Column 3 to complete your Row 2 Connect 4!'
     },
     body: `
-      <p>Shattering those two stones triggered <strong class="text-amber-300">🐈‍⬛ Obsidian Cat (+$4 Gold)</strong> and dropped your top Column 3 token to the bottom—opening <strong>Row 2, Column 3</strong> while <strong>it is still your turn!</strong></p>
+      <p><strong>Row 2, Column 3</strong> is wide open and the AI cannot respond until you drop a token.</p>
       <p class="text-amber-300 font-semibold">🎯 Action: Drop your token into <strong>Column 3</strong> right now to connect 4 across Row 2 (Cols 2–5) for an unstoppable win!</p>
-    `
+    `,
+    postMoveReview: {
+      badge: 'VICTORY! • CONNECT 4 SCORED',
+      title: 'Row 2 Connect 4 Completed!',
+      promptText: 'Tap for Next →',
+      body: `
+        <p><strong>Unstoppable Same-Turn Combo!</strong> Your token landed at <strong>Row 2, Column 3</strong> to complete the 4-in-a-row across <strong>Cols 2–5</strong> before the AI could react.</p>
+        <p class="text-teal-300 font-semibold">Tap below to see how your remaining Stability turns convert into bonus Gold.</p>
+      `
+    }
   },
   {
     id: 'tutorial_complete',
     icon: '🎉',
     badge: 'TRAINING COMPLETE • READY FOR DELVE',
     title: 'Grandmaster Outsmarted!',
-    targetSelector: ['#gold-badge', '#stability-info-btn'],
+    targetType: 'hud',
+    targetSelector: ['#gold-info-pill', '#stability-info-btn'],
+    fallbackSelector: ['#gold-badge', '#stability-info-btn'],
     calloutPosition: 'bottom',
     promptText: 'Start Real Run →',
     expectedAction: null,
@@ -96,14 +145,53 @@ const PLAYABLE_TUTORIAL_STEPS = [
   }
 ];
 
+const TUTORIAL_SCRIM_LIGHT = '0 0 0 9999px rgba(5, 4, 9, 0.16), 0 0 26px rgba(251, 191, 36, 0.88), inset 0 0 14px rgba(45, 212, 191, 0.30)';
+const TUTORIAL_SCRIM_COMPLETE = '0 0 0 9999px rgba(5, 4, 9, 0.28), 0 0 26px rgba(251, 191, 36, 0.82), inset 0 0 14px rgba(45, 212, 191, 0.30)';
+
 let tutorialActive = false;
 window.tutorialActive = false;
 let tutorialStepIdx = 0;
+let tutorialAwaitingNext = false;
 let tutorialHooksInstalled = false;
+let _tutorialSyncRafId = null;
+let _tutorialLastSpotKey = '';
+let _tutorialLastColKey = '';
+let _tutorialLastTargetPhaseKey = '';
+let _tutorialTransitionTimer = null;
 
 function setTutorialActiveState(isActive) {
   tutorialActive = !!isActive;
   window.tutorialActive = tutorialActive;
+  if (!tutorialActive) {
+    tutorialAwaitingNext = false;
+    stopTutorialFrameSync();
+  }
+}
+
+function stopTutorialFrameSync() {
+  if (_tutorialSyncRafId !== null) {
+    cancelAnimationFrame(_tutorialSyncRafId);
+    _tutorialSyncRafId = null;
+  }
+  if (_tutorialTransitionTimer !== null) {
+    clearTimeout(_tutorialTransitionTimer);
+    _tutorialTransitionTimer = null;
+  }
+}
+
+function triggerTutorialSpotlightTransition() {
+  const spotlight = document.getElementById('tutorial-spotlight');
+  const colHighlight = document.getElementById('tutorial-col-highlight');
+  if (spotlight) spotlight.classList.add('tutorial-spot-transitioning');
+  if (colHighlight) colHighlight.classList.add('tutorial-spot-transitioning');
+  if (_tutorialTransitionTimer !== null) clearTimeout(_tutorialTransitionTimer);
+  _tutorialTransitionTimer = setTimeout(() => {
+    const s = document.getElementById('tutorial-spotlight');
+    const c = document.getElementById('tutorial-col-highlight');
+    if (s) s.classList.remove('tutorial-spot-transitioning');
+    if (c) c.classList.remove('tutorial-spot-transitioning');
+    _tutorialTransitionTimer = null;
+  }, 380);
 }
 
 function setupPlayableTutorialBoard() {
@@ -130,8 +218,12 @@ function setupPlayableTutorialBoard() {
   state.selectedCardIdx = null;
   state.selectedReserveIdx = null;
 
-  while (tokensGroup.children.length > 0) {
-    tokensGroup.remove(tokensGroup.children[0]);
+  if (typeof clearThreeGroup === 'function') {
+    clearThreeGroup(tokensGroup);
+  } else {
+    while (tokensGroup.children.length > 0) {
+      tokensGroup.remove(tokensGroup.children[0]);
+    }
   }
   state.board = Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
   state.meshes = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
@@ -167,7 +259,7 @@ function setupPlayableTutorialBoard() {
 
   state.enchantGrid = Array.from({ length: ROWS }, () => Array(COLS).fill(ENCHANT_TYPES.NONE));
   state.enchantGrid[1][3] = ENCHANT_TYPES.GILDED;    // Step 1 target in Col 4
-  state.enchantGrid[2][4] = ENCHANT_TYPES.SPICE;
+  state.enchantGrid[3][4] = ENCHANT_TYPES.SPICE;
   state.enchantGrid[2][1] = ENCHANT_TYPES.AMPLIFIER;
   rebuildEnchantmentRings();
 
@@ -177,23 +269,126 @@ function setupPlayableTutorialBoard() {
   setStatusBanner(true, "TRAINING STEP 1: Drop your token into Column 4 (Gilded Slot)!");
 }
 
-function computeTutorialTargetRect(targetSelector) {
-  const pad = 8;
-  if (!targetSelector) {
-    const w = Math.min(window.innerWidth * 0.90, 440);
-    const h = Math.min(window.innerHeight * 0.40, 310);
-    return {
-      left: (window.innerWidth - w) / 2,
-      top: (window.innerHeight - h) / 2 - 6,
-      width: w,
-      height: h
-    };
+// ============================================================================
+// 3D CAMERA-PROJECTED BOARD & COLUMN RECT HELPERS (Aligned with v71 Centering)
+// ============================================================================
+function project3DBoxToScreenRect(minX, maxX, minY, maxY, minZ = -0.45, maxZ = 0.45, pad = 6) {
+  if (
+    typeof THREE === 'undefined' ||
+    typeof camera === 'undefined' ||
+    !camera ||
+    typeof renderer === 'undefined' ||
+    !renderer ||
+    !renderer.domElement
+  ) {
+    return null;
   }
 
-  const selectors = Array.isArray(targetSelector) ? targetSelector : [targetSelector];
+  const canvasRect = renderer.domElement.getBoundingClientRect();
+  const viewW = canvasRect.width || window.innerWidth;
+  const viewH = canvasRect.height || window.innerHeight;
+  if (viewW <= 0 || viewH <= 0) return null;
+
+  if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld();
+  const offsetY = (typeof boardGroup !== 'undefined' && boardGroup && boardGroup.position)
+    ? boardGroup.position.y
+    : 0;
+  const offsetX = (typeof boardGroup !== 'undefined' && boardGroup && boardGroup.position)
+    ? boardGroup.position.x
+    : 0;
+
+  const corners = [
+    [minX, minY, minZ], [maxX, minY, minZ], [minX, maxY, minZ], [maxX, maxY, minZ],
+    [minX, minY, maxZ], [maxX, minY, maxZ], [minX, maxY, maxZ], [maxX, maxY, maxZ]
+  ];
+
+  let sMinX = Infinity, sMinY = Infinity, sMaxX = -Infinity, sMaxY = -Infinity;
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i < corners.length; i++) {
+    v.set(corners[i][0] + offsetX, corners[i][1] + offsetY, corners[i][2]);
+    v.project(camera);
+    if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) return null;
+    const sx = canvasRect.left + (v.x * 0.5 + 0.5) * viewW;
+    const sy = canvasRect.top + (-v.y * 0.5 + 0.5) * viewH;
+    if (sx < sMinX) sMinX = sx;
+    if (sy < sMinY) sMinY = sy;
+    if (sx > sMaxX) sMaxX = sx;
+    if (sy > sMaxY) sMaxY = sy;
+  }
+
+  if (!Number.isFinite(sMinX) || sMaxX <= sMinX || sMaxY <= sMinY) return null;
+
+  const left = Math.max(4, sMinX - pad);
+  const top = Math.max(4, sMinY - pad);
+  const right = Math.min(window.innerWidth - 4, sMaxX + pad);
+  const bottom = Math.min(window.innerHeight - 4, sMaxY + pad);
+  return {
+    left,
+    top,
+    width: Math.max(28, right - left),
+    height: Math.max(28, bottom - top)
+  };
+}
+
+function project3DBoardRect() {
+  if (
+    typeof START_X === 'number' &&
+    typeof START_Y === 'number' &&
+    typeof CELL_SPACING === 'number' &&
+    typeof COLS === 'number' &&
+    typeof ROWS === 'number'
+  ) {
+    const half = CELL_SPACING * 0.56;
+    const minX = START_X - half;
+    const maxX = START_X + (COLS - 1) * CELL_SPACING + half;
+    const minY = START_Y - half;
+    const maxY = START_Y + (ROWS - 1) * CELL_SPACING + half;
+    const projected = project3DBoxToScreenRect(minX, maxX, minY, maxY, -0.45, 0.45, 8);
+    if (projected) return projected;
+  }
+
+  // Fallback if 3D scene has not mounted yet
+  const headerEl = document.querySelector('header');
+  const footerEl = document.querySelector('footer');
+  const hBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 72;
+  const fTop = footerEl ? footerEl.getBoundingClientRect().top : (window.innerHeight - 200);
+  const openH = Math.max(180, fTop - hBottom - 16);
+  const w = Math.min(window.innerWidth - 20, Math.max(300, openH * 1.18));
+  const h = Math.min(openH, w / 1.15);
+  return {
+    left: (window.innerWidth - w) / 2,
+    top: hBottom + Math.max(8, (fTop - hBottom - h) / 2),
+    width: w,
+    height: h
+  };
+}
+
+function project3DColumnRect(col) {
+  if (
+    typeof col !== 'number' ||
+    col < 0 ||
+    typeof START_X !== 'number' ||
+    typeof START_Y !== 'number' ||
+    typeof CELL_SPACING !== 'number' ||
+    typeof ROWS !== 'number'
+  ) {
+    return null;
+  }
+  const colX = START_X + col * CELL_SPACING;
+  const halfW = CELL_SPACING * 0.48;
+  const halfH = CELL_SPACING * 0.52;
+  const minY = START_Y - halfH;
+  const maxY = START_Y + (ROWS - 1) * CELL_SPACING + halfH;
+  return project3DBoxToScreenRect(colX - halfW, colX + halfW, minY, maxY, -0.42, 0.42, 3);
+}
+
+function computeDomSelectorsRect(selectorSpec, pad = 8) {
+  const selectors = Array.isArray(selectorSpec) ? selectorSpec : [selectorSpec];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 
   selectors.forEach((sel) => {
+    if (!sel) return;
     const el = document.querySelector(sel);
     if (!el) return;
     const r = el.getBoundingClientRect();
@@ -204,16 +399,239 @@ function computeTutorialTargetRect(targetSelector) {
     maxY = Math.max(maxY, r.bottom);
   });
 
-  if (minX === Infinity) {
-    return { left: 24, top: 80, width: window.innerWidth - 48, height: 120 };
+  if (minX === Infinity) return null;
+
+  const left = Math.max(6, minX - pad);
+  const top = Math.max(6, minY - pad);
+  const right = Math.min(window.innerWidth - 6, maxX + pad);
+  const bottom = Math.min(window.innerHeight - 6, maxY + pad);
+  return {
+    left,
+    top,
+    width: Math.max(24, right - left),
+    height: Math.max(24, bottom - top)
+  };
+}
+
+function isCurrentStepSubActionArmed(step) {
+  if (!step || !step.expectedAction) return false;
+  const exp = step.expectedAction;
+  if (exp.type === 'DROP_RESERVE') {
+    return (
+      state.selectedReserveIdx !== null &&
+      Array.isArray(state.reservePouch) &&
+      state.reservePouch[state.selectedReserveIdx] === exp.reserveId
+    );
+  }
+  if (exp.type === 'CAST_CARD') {
+    return (
+      state.selectedCardIdx !== null &&
+      Array.isArray(state.hand) &&
+      state.hand[state.selectedCardIdx] === exp.cardId
+    );
+  }
+  return false;
+}
+
+function resolveTutorialVisualTarget(step) {
+  if (!step) return { mode: 'board', rect: project3DBoardRect(), colRect: null, highlightCol: -1, phaseKey: 'none' };
+
+  // During post-move review pause, frame the full 3D board cleanly with no column reticle
+  if (tutorialAwaitingNext) {
+    return {
+      mode: 'board',
+      rect: project3DBoardRect(),
+      colRect: null,
+      highlightCol: -1,
+      phaseKey: `${step.id}:review`
+    };
   }
 
+  const armed = isCurrentStepSubActionArmed(step);
+  const needsBoardNow =
+    step.targetType === 'board' ||
+    (step.targetType === 'hud_then_board' && armed);
+
+  if (needsBoardNow) {
+    const col = step.expectedAction && typeof step.expectedAction.col === 'number'
+      ? step.expectedAction.col
+      : -1;
+    return {
+      mode: 'board',
+      rect: project3DBoardRect(),
+      colRect: col >= 0 ? project3DColumnRect(col) : null,
+      highlightCol: col,
+      phaseKey: `${step.id}:board:${col}`
+    };
+  }
+
+  let rect = computeDomSelectorsRect(step.targetSelector, 8);
+  if (!rect && step.fallbackSelector) {
+    rect = computeDomSelectorsRect(step.fallbackSelector, 8);
+  }
+  if (!rect) {
+    rect = { left: 24, top: 80, width: window.innerWidth - 48, height: 80 };
+  }
   return {
-    left: Math.max(6, minX - pad),
-    top: Math.max(6, minY - pad),
-    width: Math.min(window.innerWidth - 12, (maxX - minX) + pad * 2),
-    height: (maxY - minY) + pad * 2
+    mode: 'hud',
+    rect,
+    colRect: null,
+    highlightCol: -1,
+    phaseKey: `${step.id}:hud`
   };
+}
+
+function placeTutorialCalloutNonOverlapping(step, visual) {
+  const card = document.getElementById('tutorial-callout-card');
+  if (!card || !visual || !visual.rect) return;
+
+  const rect = visual.rect;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const gap = 12;
+  const margin = 10;
+
+  const cardW = Math.min(vw - 20, vw >= 1024 ? 340 : 384);
+  card.style.width = `${Math.round(cardW)}px`;
+
+  // On wide desktop viewports (>= 1024px) during board steps or board reviews, dock neatly beside the 3D board
+  if (vw >= 1024 && visual.mode === 'board') {
+    const rightSpace = vw - (rect.left + rect.width) - margin;
+    const leftSpace = rect.left - margin;
+    const cardH = card.offsetHeight || 180;
+    const headerEl = document.querySelector('header');
+    const footerEl = document.querySelector('footer');
+    const safeTop = headerEl ? Math.max(margin, headerEl.getBoundingClientRect().bottom + 8) : 90;
+    const safeBottom = footerEl ? Math.min(vh - margin, footerEl.getBoundingClientRect().top - 8) : (vh - 160);
+    const idealTop = rect.top + (rect.height - cardH) * 0.5;
+    const clampedTop = Math.max(safeTop, Math.min(Math.max(safeTop, safeBottom - cardH), idealTop));
+
+    if (rightSpace >= cardW + gap) {
+      card.style.left = `${Math.round(rect.left + rect.width + gap)}px`;
+      card.style.transform = 'none';
+      card.style.top = `${Math.round(clampedTop)}px`;
+      card.style.bottom = 'auto';
+      return;
+    }
+    if (leftSpace >= cardW + gap) {
+      card.style.left = `${Math.round(rect.left - cardW - gap)}px`;
+      card.style.transform = 'none';
+      card.style.top = `${Math.round(clampedTop)}px`;
+      card.style.bottom = 'auto';
+      return;
+    }
+  }
+
+  // Standard centered horizontal layout (mobile, tablet, or HUD-target steps)
+  card.style.left = '50%';
+  card.style.transform = 'translateX(-50%)';
+  const cardH = card.offsetHeight || 175;
+  const spotTop = rect.top;
+  const spotBottom = rect.top + rect.height;
+  const spaceAbove = spotTop - margin;
+  const spaceBelow = vh - spotBottom - margin;
+
+  let chosenTop;
+  if (step.calloutPosition === 'bottom' && !tutorialAwaitingNext) {
+    if (spaceBelow >= cardH + gap) {
+      chosenTop = spotBottom + gap;
+    } else if (spaceAbove >= cardH + gap) {
+      chosenTop = spotTop - cardH - gap;
+    } else {
+      chosenTop = Math.min(vh - cardH - margin, spotBottom + 8);
+    }
+  } else {
+    if (spaceAbove >= cardH + gap) {
+      chosenTop = Math.max(margin, spotTop - cardH - gap);
+    } else if (spaceBelow >= cardH + gap) {
+      chosenTop = spotBottom + gap;
+    } else if (visual.mode === 'board') {
+      chosenTop = margin;
+    } else if (spaceAbove >= spaceBelow) {
+      chosenTop = margin;
+    } else {
+      chosenTop = Math.max(margin, vh - cardH - margin);
+    }
+  }
+
+  chosenTop = Math.max(margin, Math.min(vh - cardH - margin, chosenTop));
+  card.style.top = `${Math.round(chosenTop)}px`;
+  card.style.bottom = 'auto';
+}
+
+function syncTutorialHighlightGeometry(forceTransition = false) {
+  if (!tutorialActive) return;
+  const step = PLAYABLE_TUTORIAL_STEPS[tutorialStepIdx];
+  if (!step) return;
+
+  const spotlight = document.getElementById('tutorial-spotlight');
+  const colHighlight = document.getElementById('tutorial-col-highlight');
+  const colBadge = document.getElementById('tutorial-col-badge');
+  const nextPrompt = document.getElementById('tutorial-next-prompt');
+  if (!spotlight) return;
+
+  const isPlayableStep = !!step.expectedAction && !tutorialAwaitingNext;
+  const visual = resolveTutorialVisualTarget(step);
+
+  if (forceTransition || visual.phaseKey !== _tutorialLastTargetPhaseKey) {
+    _tutorialLastTargetPhaseKey = visual.phaseKey;
+    triggerTutorialSpotlightTransition();
+
+    if (nextPrompt && isPlayableStep) {
+      const armed = isCurrentStepSubActionArmed(step);
+      nextPrompt.textContent = (armed && step.armedPromptText)
+        ? step.armedPromptText
+        : (step.promptText || 'Next →');
+    }
+  }
+
+  const isBusyWait = isPlayableStep && state.busy;
+  spotlight.style.opacity = isBusyWait ? '0.25' : '1';
+
+  const r = visual.rect;
+  const spotKey = `${Math.round(r.left)}:${Math.round(r.top)}:${Math.round(r.width)}:${Math.round(r.height)}`;
+  if (spotKey !== _tutorialLastSpotKey) {
+    _tutorialLastSpotKey = spotKey;
+    spotlight.style.left = `${Math.round(r.left)}px`;
+    spotlight.style.top = `${Math.round(r.top)}px`;
+    spotlight.style.width = `${Math.round(r.width)}px`;
+    spotlight.style.height = `${Math.round(r.height)}px`;
+    placeTutorialCalloutNonOverlapping(step, visual);
+  }
+
+  if (colHighlight) {
+    if (visual.colRect && visual.highlightCol >= 0 && !isBusyWait && !tutorialAwaitingNext) {
+      const cr = visual.colRect;
+      const colKey = `${visual.highlightCol}:${Math.round(cr.left)}:${Math.round(cr.top)}:${Math.round(cr.width)}:${Math.round(cr.height)}`;
+      colHighlight.classList.remove('hidden');
+      if (colKey !== _tutorialLastColKey) {
+        _tutorialLastColKey = colKey;
+        colHighlight.style.left = `${Math.round(cr.left)}px`;
+        colHighlight.style.top = `${Math.round(cr.top)}px`;
+        colHighlight.style.width = `${Math.round(cr.width)}px`;
+        colHighlight.style.height = `${Math.round(cr.height)}px`;
+      }
+      if (colBadge) {
+        colBadge.textContent = `COL ${visual.highlightCol + 1}`;
+      }
+    } else {
+      colHighlight.classList.add('hidden');
+      _tutorialLastColKey = '';
+    }
+  }
+}
+
+function startTutorialFrameSync() {
+  stopTutorialFrameSync();
+  const tick = () => {
+    if (!tutorialActive) {
+      _tutorialSyncRafId = null;
+      return;
+    }
+    syncTutorialHighlightGeometry(false);
+    _tutorialSyncRafId = requestAnimationFrame(tick);
+  };
+  _tutorialSyncRafId = requestAnimationFrame(tick);
 }
 
 function renderTutorialStep() {
@@ -232,7 +650,8 @@ function renderTutorialStep() {
   const dotsEl = document.getElementById('tutorial-progress-dots');
   const nextPrompt = document.getElementById('tutorial-next-prompt');
 
-  const isPlayableStep = !!step.expectedAction;
+  const review = tutorialAwaitingNext ? step.postMoveReview : null;
+  const isPlayableStep = !!step.expectedAction && !tutorialAwaitingNext;
 
   if (tutOverlay) {
     tutOverlay.style.pointerEvents = isPlayableStep ? 'none' : 'auto';
@@ -242,24 +661,18 @@ function renderTutorialStep() {
   }
 
   if (spotlight) {
-    spotlight.style.boxShadow = isPlayableStep
-      ? '0 0 0 9999px rgba(5, 4, 9, 0.42), 0 0 26px rgba(251, 191, 36, 0.85), inset 0 0 16px rgba(45, 212, 191, 0.35)'
-      : '0 0 0 9999px rgba(5, 4, 9, 0.78), 0 0 26px rgba(251, 191, 36, 0.75), inset 0 0 16px rgba(45, 212, 191, 0.35)';
+    spotlight.style.boxShadow = (!step.expectedAction)
+      ? TUTORIAL_SCRIM_COMPLETE
+      : TUTORIAL_SCRIM_LIGHT;
   }
 
-  const rect = computeTutorialTargetRect(step.targetSelector);
-  spotlight.style.left = `${rect.left}px`;
-  spotlight.style.top = `${rect.top}px`;
-  spotlight.style.width = `${rect.width}px`;
-  spotlight.style.height = `${rect.height}px`;
-
   iconEl.textContent = step.icon;
-  counterEl.textContent = step.badge;
-  titleEl.textContent = step.title;
-  bodyEl.innerHTML = step.body;
+  counterEl.textContent = review ? review.badge : step.badge;
+  titleEl.textContent = review ? review.title : step.title;
+  bodyEl.innerHTML = review ? review.body : step.body;
 
   if (prevBtn) {
-    prevBtn.style.visibility = 'hidden';
+    prevBtn.classList.add('hidden');
   }
 
   dotsEl.innerHTML = PLAYABLE_TUTORIAL_STEPS.map((_, i) => `
@@ -270,22 +683,41 @@ function renderTutorialStep() {
     }"></span>
   `).join('');
 
-  nextPrompt.textContent = step.promptText || 'Next →';
+  if (review) {
+    nextPrompt.textContent = review.promptText || 'Tap for Next →';
+  } else if (isPlayableStep) {
+    const armed = isCurrentStepSubActionArmed(step);
+    nextPrompt.textContent = (armed && step.armedPromptText)
+      ? step.armedPromptText
+      : (step.promptText || 'Next →');
+  } else {
+    nextPrompt.textContent = step.promptText || 'Start Real Run →';
+  }
+
   nextPrompt.className = isPlayableStep
-    ? 'px-3 py-1.5 rounded-xl bg-teal-500/25 border border-teal-400/60 text-teal-200 font-mono-code font-bold text-[10px] uppercase tracking-wider shadow-md'
+    ? 'px-3 py-1.5 rounded-xl bg-teal-500/25 border border-teal-400/60 text-teal-200 font-mono-code font-bold text-[10px] uppercase tracking-wider shadow-md cursor-pointer'
     : 'px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-stone-950 font-mono-code font-bold text-[10px] uppercase tracking-wider shadow-md animate-pulse cursor-pointer';
 
+  _tutorialLastSpotKey = '';
+  _tutorialLastColKey = '';
+  syncTutorialHighlightGeometry(true);
   requestAnimationFrame(() => {
-    const cardH = card.offsetHeight || 195;
-    if (step.calloutPosition === 'top') {
-      card.style.top = '12px';
-      card.style.bottom = 'auto';
-    } else {
-      const desiredTop = Math.min(window.innerHeight - cardH - 16, rect.top + rect.height + 14);
-      card.style.top = `${Math.max(16, desiredTop)}px`;
-      card.style.bottom = 'auto';
-    }
+    _tutorialLastSpotKey = '';
+    syncTutorialHighlightGeometry(false);
   });
+}
+
+function enterTutorialReviewPause() {
+  if (!tutorialActive) return;
+  const step = PLAYABLE_TUTORIAL_STEPS[tutorialStepIdx];
+  if (!step || !step.postMoveReview) {
+    advanceTutorialStep();
+    return;
+  }
+  tutorialAwaitingNext = true;
+  sfx.playHoverTick();
+  setStatusBanner(true, "Inspect the board state, then tap 'Tap for Next →' to continue.");
+  renderTutorialStep();
 }
 
 function runRealisticTutorialAIBlock(aiTargetCol, blockReasonToast, nextStepDelayMs = 720) {
@@ -294,6 +726,7 @@ function runRealisticTutorialAIBlock(aiTargetCol, blockReasonToast, nextStepDela
   clearActionSelection();
   updateColumnPreviewVisual(-1);
   setStatusBanner(false, "Grandmaster AI is calculating optimal block...");
+  syncTutorialHighlightGeometry(false);
 
   setTimeout(() => {
     if (!tutorialActive) return;
@@ -315,7 +748,7 @@ function runRealisticTutorialAIBlock(aiTargetCol, blockReasonToast, nextStepDela
       state.busy = false;
       updateHUD();
       updateTelemetryBadges();
-      advanceTutorialStep();
+      enterTutorialReviewPause();
     }, nextStepDelayMs);
   }, 520);
 }
@@ -324,9 +757,20 @@ function installPlayableTutorialHooksOnce() {
   if (tutorialHooksInstalled) return;
   tutorialHooksInstalled = true;
 
+  const _origClearActionSelection = window.clearActionSelection || clearActionSelection;
+  window.clearActionSelection = clearActionSelection = function() {
+    const res = _origClearActionSelection();
+    if (tutorialActive && !state.busy && !tutorialAwaitingNext) {
+      _tutorialLastSpotKey = '';
+      syncTutorialHighlightGeometry(true);
+    }
+    return res;
+  };
+
   const _origToggleSelectCard = window.toggleSelectCard || toggleSelectCard;
   window.toggleSelectCard = toggleSelectCard = function(idx) {
     if (tutorialActive) {
+      if (tutorialAwaitingNext) return;
       const step = PLAYABLE_TUTORIAL_STEPS[tutorialStepIdx];
       const exp = step && step.expectedAction;
       if (!exp || exp.type !== 'CAST_CARD') {
@@ -339,16 +783,14 @@ function installPlayableTutorialHooksOnce() {
         return;
       }
       _origToggleSelectCard(idx);
-      const spotlight = document.getElementById('tutorial-spotlight');
-      if (spotlight) {
-        const boardRect = computeTutorialTargetRect(null);
-        spotlight.style.left = `${boardRect.left}px`;
-        spotlight.style.top = `${boardRect.top}px`;
-        spotlight.style.width = `${boardRect.width}px`;
-        spotlight.style.height = `${boardRect.height}px`;
+      if (state.selectedCardIdx !== null) {
+        updateColumnPreviewVisual(exp.col);
+        setStatusBanner(true, "Now tap Column 3 on the 3D board to shatter both Petrified Stones!");
+      } else {
+        setStatusBanner(true, "Tap ⛏️ Spelunker's Pickaxe in your Arcane Hand below!");
       }
-      updateColumnPreviewVisual(exp.col);
-      setStatusBanner(true, "Now tap Column 3 on the 3D board to shatter both Petrified Stones!");
+      _tutorialLastSpotKey = '';
+      syncTutorialHighlightGeometry(true);
       return;
     }
     return _origToggleSelectCard(idx);
@@ -357,6 +799,7 @@ function installPlayableTutorialHooksOnce() {
   const _origToggleSelectReserve = window.toggleSelectReserveToken || toggleSelectReserveToken;
   window.toggleSelectReserveToken = toggleSelectReserveToken = function(idx) {
     if (tutorialActive) {
+      if (tutorialAwaitingNext) return;
       const step = PLAYABLE_TUTORIAL_STEPS[tutorialStepIdx];
       const exp = step && step.expectedAction;
       if (!exp || (exp.type !== 'DROP_RESERVE' && exp.type !== 'ANY_DROP_WIN')) {
@@ -369,16 +812,14 @@ function installPlayableTutorialHooksOnce() {
         return;
       }
       _origToggleSelectReserve(idx);
-      const spotlight = document.getElementById('tutorial-spotlight');
-      if (spotlight) {
-        const boardRect = computeTutorialTargetRect(null);
-        spotlight.style.left = `${boardRect.left}px`;
-        spotlight.style.top = `${boardRect.top}px`;
-        spotlight.style.width = `${boardRect.width}px`;
-        spotlight.style.height = `${boardRect.height}px`;
+      if (state.selectedReserveIdx !== null) {
+        updateColumnPreviewVisual(exp.col);
+        setStatusBanner(true, `Now tap Column ${exp.col + 1} on the board to crush the AI's token!`);
+      } else {
+        setStatusBanner(true, "Tap the ⚓ Heavy Anvil socket in your Reserve Pouch below!");
       }
-      updateColumnPreviewVisual(exp.col);
-      setStatusBanner(true, `Now tap Column ${exp.col + 1} on the board to crush the AI's token!`);
+      _tutorialLastSpotKey = '';
+      syncTutorialHighlightGeometry(true);
       return;
     }
     return _origToggleSelectReserve(idx);
@@ -389,10 +830,26 @@ function installPlayableTutorialHooksOnce() {
     if (!tutorialActive) {
       return _origCommitColumnAction(col);
     }
+    if (tutorialAwaitingNext) return;
 
     const step = PLAYABLE_TUTORIAL_STEPS[tutorialStepIdx];
     const exp = step && step.expectedAction;
     if (!exp) return;
+
+    if (exp.type === 'DROP_RESERVE') {
+      if (state.selectedReserveIdx === null || state.reservePouch[state.selectedReserveIdx] !== exp.reserveId) {
+        sfx.playHoverTick();
+        showToast(exp.wrongReserveToast, "⚓");
+        return;
+      }
+    }
+    if (exp.type === 'CAST_CARD') {
+      if (state.selectedCardIdx === null || state.hand[state.selectedCardIdx] !== exp.cardId) {
+        sfx.playHoverTick();
+        showToast(exp.wrongCardToast, "⛏️");
+        return;
+      }
+    }
 
     if (col !== exp.col) {
       sfx.playHoverTick();
@@ -425,10 +882,6 @@ function installPlayableTutorialHooksOnce() {
     // STEP 2: Deploy Heavy Anvil in Col 5 (c=4) -> crushes AI at (1, 4), placing Player at (1, 4).
     // AI sees you building on Row 2 ((1,3) & (1,4)) and immediately blocks at Col 6 (r=1, c=5)!
     if (exp.type === 'DROP_RESERVE') {
-      if (state.selectedReserveIdx === null || state.reservePouch[state.selectedReserveIdx] !== exp.reserveId) {
-        showToast(exp.wrongReserveToast, "⚓");
-        return;
-      }
       const r = aiEngine.getAvailableRow(state.board, col);
       const rType = state.reservePouch[state.selectedReserveIdx];
       state.reservePouch.splice(state.selectedReserveIdx, 1);
@@ -449,16 +902,16 @@ function installPlayableTutorialHooksOnce() {
     // STEP 3: Cast Spelunker's Pickaxe on Column 3 (c=2) -> shatters BOTH Stones at (0,2) & (1,2),
     // compacting Player's (2,2) token down to (0,2) and leaving (1,2) wide open on the SAME turn!
     if (exp.type === 'CAST_CARD') {
-      if (state.selectedCardIdx === null || state.hand[state.selectedCardIdx] !== exp.cardId) {
-        showToast(exp.wrongCardToast, "⛏️");
-        return;
-      }
       castCardOnColumn(state.selectedCardIdx, col);
-      setTimeout(() => {
+      const waitPickaxeDone = () => {
         if (!tutorialActive) return;
-        advanceTutorialStep();
-        setStatusBanner(true, "TRAINING STEP 4: It's still your turn! Drop in Column 3 to score Connect 4!");
-      }, 650);
+        if (state.busy) {
+          setTimeout(waitPickaxeDone, 80);
+          return;
+        }
+        enterTutorialReviewPause();
+      };
+      setTimeout(waitPickaxeDone, 820);
       return;
     }
 
@@ -494,16 +947,59 @@ function installPlayableTutorialHooksOnce() {
 
       setTimeout(() => {
         if (!tutorialActive) return;
-        advanceTutorialStep();
-      }, 650);
+        state.busy = false;
+        enterTutorialReviewPause();
+      }, 720);
     }
   };
 }
 
 function startTutorialSequence() {
   installPlayableTutorialHooksOnce();
+
+  const wasInDuel = typeof isDuelModeActive === 'function' && isDuelModeActive();
+  if (wasInDuel) {
+    if (typeof teardownDuelNetwork === 'function') teardownDuelNetwork();
+    if (typeof state !== 'undefined' && state) {
+      state.duelMode = typeof createInactiveDuelState === 'function' ? createInactiveDuelState() : null;
+      if (state.runMode === 'duel') state.runMode = 'standard';
+    }
+    if (typeof ghostMat !== 'undefined' && ghostMat) {
+      ghostMat.color.setHex(0xfde047);
+      ghostMat.emissive.setHex(0xf59e0b);
+    }
+  } else if (
+    !tutorialActive &&
+    typeof runPersistence !== 'undefined' &&
+    runPersistence &&
+    typeof runPersistence.saveRun === 'function'
+  ) {
+    try { runPersistence.saveRun(); } catch (_) {}
+  }
+
   setTutorialActiveState(true);
   tutorialStepIdx = 0;
+  tutorialAwaitingNext = false;
+  _tutorialLastSpotKey = '';
+  _tutorialLastColKey = '';
+  _tutorialLastTargetPhaseKey = '';
+
+  if (typeof clearFloorIntroAndModalLocks === 'function') {
+    clearFloorIntroAndModalLocks();
+  }
+  [
+    'bazaar-modal',
+    'boss-chest-modal',
+    'roulette-modal',
+    'gameover-modal',
+    'info-sheet-modal',
+    'duel-lobby-modal',
+    'duel-round-modal',
+    'difficulty-modal',
+    'settings-modal',
+    'mobile-run-sheet',
+    'relic-drawer-sheet'
+  ].forEach((id) => document.getElementById(id)?.classList.add('hidden'));
 
   // Preserve & lock any existing saved run before setupPlayableTutorialBoard() resets state
   if (
@@ -530,10 +1026,12 @@ function startTutorialSequence() {
   const tutOverlay = document.getElementById('tutorial-overlay');
   tutOverlay.classList.remove('hidden');
   renderTutorialStep();
+  startTutorialFrameSync();
 }
 
 function advanceTutorialStep() {
   if (!tutorialActive) return;
+  tutorialAwaitingNext = false;
   if (tutorialStepIdx < PLAYABLE_TUTORIAL_STEPS.length - 1) {
     tutorialStepIdx++;
     const nextStep = PLAYABLE_TUTORIAL_STEPS[tutorialStepIdx];
@@ -543,7 +1041,12 @@ function advanceTutorialStep() {
     renderTutorialStep();
 
     if (nextStep && nextStep.expectedAction && typeof nextStep.expectedAction.col === 'number') {
-      updateColumnPreviewVisual(nextStep.expectedAction.col);
+      if (nextStep.targetType === 'board') {
+        updateColumnPreviewVisual(nextStep.expectedAction.col);
+        if (nextStep.id === 'step4_winning_drop') {
+          setStatusBanner(true, "TRAINING STEP 4: It's still your turn! Drop in Column 3 to score Connect 4!");
+        }
+      }
     }
   } else {
     sfx.playTutorialStepBlip(tutorialStepIdx, true);
@@ -559,6 +1062,8 @@ function stepBackTutorial() {
 function finishTutorialSequence(returnToTitle = false) {
   setTutorialActiveState(false);
   const tutOverlay = document.getElementById('tutorial-overlay');
+  const colHighlight = document.getElementById('tutorial-col-highlight');
+  if (colHighlight) colHighlight.classList.add('hidden');
   if (tutOverlay) {
     tutOverlay.classList.add('hidden');
     tutOverlay.style.pointerEvents = 'auto';
@@ -616,7 +1121,7 @@ function finishTutorialSequence(returnToTitle = false) {
     tutOverlay.addEventListener('click', (e) => {
       if (e.target.closest('#tutorial-skip-btn')) return;
       const step = PLAYABLE_TUTORIAL_STEPS[tutorialStepIdx];
-      if (step && !step.expectedAction) {
+      if (tutorialAwaitingNext || (step && !step.expectedAction)) {
         advanceTutorialStep();
       }
     });
@@ -626,10 +1131,19 @@ function finishTutorialSequence(returnToTitle = false) {
     nextPrompt.addEventListener('click', (e) => {
       e.stopPropagation();
       const step = PLAYABLE_TUTORIAL_STEPS[tutorialStepIdx];
-      if (step && !step.expectedAction) {
+      if (tutorialAwaitingNext || (step && !step.expectedAction)) {
         advanceTutorialStep();
       } else if (step && step.expectedAction) {
-        showToast(step.body.replace(/<[^>]*>?/gm, '').trim().slice(0, 120), '🎯');
+        const exp = step.expectedAction;
+        const armed = isCurrentStepSubActionArmed(step);
+        if (exp.type === 'DROP_RESERVE' && !armed) {
+          showToast(exp.wrongReserveToast || 'Tap the glowing Heavy Anvil socket below!', '⚓');
+        } else if (exp.type === 'CAST_CARD' && !armed) {
+          showToast(exp.wrongCardToast || "Tap Spelunker's Pickaxe in your Arcane Hand below!", '⛏️');
+        } else {
+          updateColumnPreviewVisual(exp.col);
+          showToast(exp.wrongColToast || `Tap Column ${exp.col + 1} on the 3D board!`, '🎯');
+        }
       }
     });
   }
@@ -638,7 +1152,7 @@ function finishTutorialSequence(returnToTitle = false) {
     card.addEventListener('click', (e) => {
       if (e.target.closest('#tutorial-skip-btn')) return;
       const step = PLAYABLE_TUTORIAL_STEPS[tutorialStepIdx];
-      if (step && !step.expectedAction) {
+      if (tutorialAwaitingNext || (step && !step.expectedAction)) {
         advanceTutorialStep();
       }
     });
@@ -653,6 +1167,10 @@ function finishTutorialSequence(returnToTitle = false) {
   }
 
   window.addEventListener('resize', () => {
-    if (tutorialActive) renderTutorialStep();
+    if (tutorialActive) {
+      _tutorialLastSpotKey = '';
+      _tutorialLastColKey = '';
+      syncTutorialHighlightGeometry(false);
+    }
   });
 })();

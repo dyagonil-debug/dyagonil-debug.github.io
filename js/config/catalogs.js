@@ -1,8 +1,8 @@
 // ============================================================================
 // CARDS, ROULETTE WEDGES, RESERVES, GAMBITS, ENCHANTS & BOSS POOLS (js/config/catalogs.js)
-//   • 31 Playable Arcane Cards across Tiers 1–5 (2 Starter-Only + 29 Shop Cards) + 1 Curse Card
+//   • 62 Playable Arcane Cards across Tiers 1–5 (2 Starter-Only + 60 Shop Cards) + 1 Curse Card
 //   • 11 Tactical Reserve Tokens across Tiers 1–5
-//   • 16 Synergistic Gambit Relics across Tiers 1–5
+//   • 32 Synergistic Gambit Relics across Tiers 1–5
 //   • 5-Act Shop Tier Gating:
 //       - Tier 1: Available from Floor 1 (Act I)
 //       - Tier 2: Unlocks after defeating Boss Fight 1 (Floor 3)
@@ -13,7 +13,7 @@
 
 const CARD_CATALOG = {
   // --------------------------------------------------------------------------
-  // TIER 1 ARCANE CARDS (Act I — Available from Floor 1; 2 Starter-Only + 5 Shop)
+  // TIER 1 ARCANE CARDS (Act I — Available from Floor 1; 2 Starter-Only + 12 Shop = 14 Cards)
   // --------------------------------------------------------------------------
   pebble: {
     id: 'pebble',
@@ -44,8 +44,8 @@ const CARD_CATALOG = {
     price: 5,
     tier: 1,
     icon: '🎲',
-    shortDesc: '0M Dice Roll (2d6): Gold/Stab or Free Drop!',
-    desc: 'Roll 2 carved bone dice above a column for 0 Mana! Roll 2–6: gain +$2 Gold & +1 Stability. Roll 7–10: drop 1 Player token into the column! Roll 11–12: drop 1 Player token AND mint +$3 Gold!'
+    shortDesc: '0M Dice Roll (2d6): +$2/+1 Stab or 8+ Free Drop!',
+    desc: 'Roll 2 carved bone dice above a column for 0 Mana! Roll 2–7: gain +$2 Gold & +1 Stability. Roll 8–10: drop 1 Player token into the column! Roll 11–12: drop 1 Player token AND mint +$3 Gold!'
   },
   petrified: {
     id: 'petrified',
@@ -87,9 +87,79 @@ const CARD_CATALOG = {
     shortDesc: 'Compare col height vs Col 4 -> Free Drop or +$3!',
     desc: 'Snap a dried wishbone between your chosen column and the center column (Col 4): if their stack heights differ, gain +$3 Gold & +2 Stability; if they match, drop 1 free Player token into your chosen column & gain +$2 Gold!'
   },
+  chalk_line: {
+    id: "chalk_line",
+    name: "Surveyor's Chalk Line",
+    cost: 0,
+    price: 5,
+    tier: 1,
+    icon: "📏",
+    shortDesc: "0M: Empty col -> Gild base +1 Stab (else +$2 & +1 Stab).",
+    desc: "Snap taut white chalk across a column for 0 Mana! If the column is empty, gilds its bottom playable slot and restores +1 Stability; otherwise awards +$2 Gold & +1 Stability!"
+  },
+  miner_canary: {
+    id: "miner_canary",
+    name: "Caged Miner's Canary",
+    cost: 1,
+    price: 5,
+    tier: 1,
+    icon: "🐤",
+    shortDesc: "Purge col Spores, Draw 1, +2 Stab (+$2 if Spores/low Stab).",
+    desc: "Lower a singing canary into a column: purges any Cursed Spores in that column, draws 1 Arcane Card, and restores +2 Seismic Stability (plus +$2 Gold if a Spore was purged or Stability was ≤6)!"
+  },
+  flint_striker: {
+    id: "flint_striker",
+    name: "Pyrite Flint Striker",
+    cost: 1,
+    price: 5,
+    tier: 1,
+    icon: "🔥",
+    shortDesc: "Shatter top Stone -> +$3 & +1M (else plant Spice +$1)!",
+    desc: "Strike iron against fool's gold above a column: if the top token is Petrified Stone, shatters it for +$3 Gold and refunds +1 Mana; otherwise plants a Volatile Spice Slot in the next open cell (+$1 Gold)!"
+  },
+  piton_spike: {
+    id: "piton_spike",
+    name: "Iron Climbing Piton",
+    cost: 1,
+    price: 6,
+    tier: 1,
+    icon: "🔩",
+    shortDesc: "Drop Stone step, Gild slot above it & +1 Stab!",
+    desc: "Hammer a Piton into a column: drops 1 neutral Petrified Stone stepping-stone, enchants the empty slot directly above it into a Gilded Slot, and restores +1 Seismic Stability!"
+  },
+  copper_diviner: {
+    id: "copper_diviner",
+    name: "Forked Dowsing Rod",
+    cost: 1,
+    price: 6,
+    tier: 1,
+    icon: "🥢",
+    shortDesc: "+$2 (+$1 per ring in 3 cols) & Gild if barren!",
+    desc: "Sweep copper dowsing rods across the target column and its neighbors: awards +$2 Gold plus +$1 for each Enchanted Slot in those 3 columns (up to +$5), and spawns a Gilded Slot if the target column has none!"
+  },
+  bat_whistle: {
+    id: "bat_whistle",
+    name: "Ultrasonic Bat Whistle",
+    cost: 0,
+    price: 6,
+    tier: 1,
+    icon: "🦇",
+    shortDesc: "0M Board-Wide: Draw 1, +$1 (+2 Stab if outnumbered).",
+    desc: "Blow a high-pitch brass whistle (0 Mana, Board-Wide): draws 1 Arcane Card, mints +$1 Gold, and restores +2 Seismic Stability whenever the AI currently controls at least as many tokens on the board as you!"
+  },
+  shale_wedge: {
+    id: "shale_wedge",
+    name: "Split Shale Wedge",
+    cost: 1,
+    price: 6,
+    tier: 1,
+    icon: "🪨",
+    shortDesc: "Chisel bottom AI/Stone out +$2 (else +$2 & +2 Stab)!",
+    desc: "Drive a tapered iron wedge under the base of a column: if the bottom-most token is AI or Petrified Stone, shatters it for +$2 Gold and drops the stack 1 row; otherwise grants +$2 Gold & +2 Stability!"
+  },
 
   // --------------------------------------------------------------------------
-  // TIER 2 ARCANE CARDS (Act II — Unlocks after Boss Fight 1, 7 Cards)
+  // TIER 2 ARCANE CARDS (Act II — Unlocks after Boss Fight 1, 14 Cards)
   // --------------------------------------------------------------------------
   leech_lancet: {
     id: 'leech_lancet',
@@ -161,9 +231,79 @@ const CARD_CATALOG = {
     shortDesc: 'Shatter top AI token & +2 Stability.',
     desc: 'Sear a column with hibachi fire: shatters the top token if it belongs to the AI and restores +2 Seismic Stability.'
   },
+  cobweb_spindle: {
+    id: "cobweb_spindle",
+    name: "Arachnid Silk Spindle",
+    cost: 1,
+    price: 7,
+    tier: 2,
+    icon: "🕸️",
+    shortDesc: "Weave up to 2 Spider Web Slots across 3 cols & +1 Stab!",
+    desc: "Twirl a silk-wrapped bone spindle across the target column and its neighbors: weaves Spider Web Slots into the next open cell of up to 2 columns in that 3-column span and restores +1 Seismic Stability!"
+  },
+  fool_magnet: {
+    id: "fool_magnet",
+    name: "Pyrite Fool's Magnet",
+    cost: 1,
+    price: 7,
+    tier: 2,
+    icon: "🧲",
+    shortDesc: "Yank neighbor top AI onto this col as Stone +$2!",
+    desc: "Snap a crooked pyrite magnet onto a column: yanks an exposed top AI token from an adjacent neighbor column onto your chosen column—calcifying it into Petrified Stone (+$2 Gold & +1 Stability; or +$3 Gold & +2 Stability if no neighbor AI is exposed)!"
+  },
+  lantern_oil: {
+    id: "lantern_oil",
+    name: "Whale-Oil Lamp Splash",
+    cost: 1,
+    price: 7,
+    tier: 2,
+    icon: "🪔",
+    shortDesc: "Shatter top AI/Stone & ignite Spice Slot +1 Stab!",
+    desc: "Hurl burning whale-oil onto a column: shatters the topmost token if it is AI or Petrified Stone, ignites a Volatile Spice Slot in the newly opened top cell, and restores +1 Seismic Stability!"
+  },
+  seismic_tambourine: {
+    id: "seismic_tambourine",
+    name: "Brass Seismic Tambourine",
+    cost: 1,
+    price: 8,
+    tier: 2,
+    icon: "🥁",
+    shortDesc: "Board-Wide: Shatter 2 Stones +$2 ea (or +3 Stab & +$2)!",
+    desc: "Strike a resonant brass tambourine (Board-Wide): shatters up to 2 Petrified Stone tokens anywhere on the board for +$2 Gold each—or if the board has no Stone, restores +3 Seismic Stability and mints +$2 Gold!"
+  },
+  mushroom_ring: {
+    id: "mushroom_ring",
+    name: "Bioluminescent Fairy Ring",
+    cost: 1,
+    price: 8,
+    tier: 2,
+    icon: "🍄",
+    shortDesc: "Purge Spores, Gild open slot, Draw 1 & +2 Stability!",
+    desc: "Cultivate luminous cave toadstools in a column: purges all Cursed Spores in that column, enchants the next open cell into a Gilded Slot, draws 1 Arcane Card, and restores +2 Seismic Stability!"
+  },
+  slag_ladle: {
+    id: "slag_ladle",
+    name: "Molten Slag Ladle",
+    cost: 1,
+    price: 8,
+    tier: 2,
+    icon: "🥄",
+    shortDesc: "Smelt top Stone -> Yours +$2 (else drop Stone +1M +$2)!",
+    desc: "Tip white-hot foundry slag down a column: if the column contains any Petrified Stone, smelts the highest Stone into your Amber Player Token (+$2 Gold); otherwise pours 1 Petrified Stone blocker and refunds +1 Mana & +$2 Gold!"
+  },
+  grappling_hook: {
+    id: "grappling_hook",
+    name: "Clockwork Grappling Hook",
+    cost: 1,
+    price: 8,
+    tier: 2,
+    icon: "🪝",
+    shortDesc: "Winch your lowest buried token in col to the top +2 Stab!",
+    desc: "Fire a spring-loaded brass claw down a column: winches your lowest buried Amber Player Token straight to the very top of that column's stack and grants +2 Seismic Stability & +$1 Gold!"
+  },
 
   // --------------------------------------------------------------------------
-  // TIER 3 ARCANE CARDS (Act III — Unlocks after Boss Fight 2, 6 Cards)
+  // TIER 3 ARCANE CARDS (Act III — Unlocks after Boss Fight 2, 12 Cards)
   // --------------------------------------------------------------------------
   lodestone: {
     id: 'lodestone',
@@ -225,9 +365,69 @@ const CARD_CATALOG = {
     shortDesc: 'Flip all tokens in a column upside down.',
     desc: 'Invert gravity in a target column, flipping the entire vertical stack of tokens upside down.'
   },
+  prism_lens: {
+    id: "prism_lens",
+    name: "Refracting Prism Lens",
+    cost: 1,
+    price: 9,
+    tier: 3,
+    icon: "💎",
+    shortDesc: "Plant Wild Amplifier Slot, Draw 1 & +1 Stability!",
+    desc: "Focus subterranean light through a cut crystal prism: enchants the next open slot of the target column into a Wild Amplifier Slot, draws 1 Arcane Card, and restores +1 Seismic Stability!"
+  },
+  centrifuge_drum: {
+    id: "centrifuge_drum",
+    name: "Dwarven Ore Centrifuge",
+    cost: 1,
+    price: 9,
+    tier: 3,
+    icon: "⚙️",
+    shortDesc: "Fling top AI/Stone to neighbor col as Stone & +$3!",
+    desc: "Spin the target column inside a high-speed ore drum: flings the topmost AI or Stone blocker sideways into an open adjacent column as Petrified Stone, exposing your pieces underneath and minting +$3 Gold & +1 Stability!"
+  },
+  leech_jar: {
+    id: "leech_jar",
+    name: "Jar of Medicinal Leeches",
+    cost: 1,
+    price: 10,
+    tier: 3,
+    icon: "🩸",
+    shortDesc: "Drain top AI in col -> Stone, +1 Mana & +2 Stability!",
+    desc: "Uncork starving surgical leeches onto a column: drains the highest AI token in that column into lifeless Petrified Stone while restoring +1 Mana Crystal and +2 Seismic Stability (if no AI is in the column, grants +1 Mana, +2 Stability & +$2 Gold)!"
+  },
+  powder_charge: {
+    id: "powder_charge",
+    name: "Sapper's Satchel Charge",
+    cost: 2,
+    price: 10,
+    tier: 3,
+    icon: "🧨",
+    shortDesc: "Blast up to 2 bottom AI/Stone in col (+$2 ea) & drop stack!",
+    desc: "Wedge bundled dynamite sticks at the foot of a column: detonates up to 2 AI or Petrified Stone tokens from the bottom half of the stack (+$2 Gold each) and drops all surviving upper tokens downward!"
+  },
+  mirror_shard: {
+    id: "mirror_shard",
+    name: "Silvered Mirror Shard",
+    cost: 2,
+    price: 10,
+    tier: 3,
+    icon: "🪞",
+    shortDesc: "Swap col stack with mirror-opposite col & +2 Stab!",
+    desc: "Hold a jagged looking-glass shard to a column: swaps its entire vertical stack of tokens with the mirror-opposite column across the board (e.g. Col 1 ↔ Col 7, Col 2 ↔ Col 6), purifies 1 Stone in your chosen column to Amber, and grants +2 Stability!"
+  },
+  gold_pan: {
+    id: "gold_pan",
+    name: "Prospector's Sluice Pan",
+    cost: 1,
+    price: 10,
+    tier: 3,
+    icon: "🪙",
+    shortDesc: "Sift out ALL Stone in col -> Gild 2 open slots & +$2!",
+    desc: "Wash subterranean gravel down a column: dissolves EVERY Petrified Stone in that column, enchants up to 2 open slots in the column into Gilded Slots, and mints +$2 Gold!"
+  },
 
   // --------------------------------------------------------------------------
-  // TIER 4 ARCANE CARDS (Act IV — Unlocks after Boss Fight 3, 5 Cards)
+  // TIER 4 ARCANE CARDS (Act IV — Unlocks after Boss Fight 3, 10 Cards)
   // --------------------------------------------------------------------------
   pendulum_scythe: {
     id: 'pendulum_scythe',
@@ -279,9 +479,59 @@ const CARD_CATALOG = {
     shortDesc: 'Swap entire col stack with neighbor & +2 Stab!',
     desc: 'Fire a dwarven steam-ram that swaps the entire vertical stack of tokens in the target column with its adjacent neighbor column and reinforces the cavern for +2 Seismic Stability!'
   },
+  tesla_pylon: {
+    id: "tesla_pylon",
+    name: "Voltaic Arc Pylon",
+    cost: 2,
+    price: 12,
+    tier: 4,
+    icon: "⚡",
+    shortDesc: "Chain-shatter top AI in col + neighbor AI & refund +1M!",
+    desc: "Plant a crackling copper coil above a column: zaps and shatters the highest AI token in the target column, arcs sideways to shatter 1 exposed AI token in an adjacent column, and refunds +1 Mana Crystal!"
+  },
+  sandworm_lure: {
+    id: "sandworm_lure",
+    name: "Thumping Tremor Lure",
+    cost: 2,
+    price: 12,
+    tier: 4,
+    icon: "🪱",
+    shortDesc: "Devour bottom AI/Stone across 3 cols (+$2 ea)!",
+    desc: "Drive a rhythmic thumper into a column: summons a blind tunnel wyrm across the target column and its left/right neighbors, devouring the bottom-most AI or Stone blocker in each of those 3 columns (+$2 Gold each)!"
+  },
+  astral_compass: {
+    id: "astral_compass",
+    name: "Astrolabe of Convergence",
+    cost: 2,
+    price: 12,
+    tier: 4,
+    icon: "🧭",
+    shortDesc: "Drop Player Token, Gild slot above & Draw 2 Cards!",
+    desc: "Align brass celestial rings above a column: drops 1 Amber Player Token into the column, enchants the empty slot above it into a Gilded Slot, and draws 2 Arcane Cards!"
+  },
+  vampiric_siphon: {
+    id: "vampiric_siphon",
+    name: "Crimson Soul Siphon",
+    cost: 2,
+    price: 13,
+    tier: 4,
+    icon: "🦇",
+    shortDesc: "Board-Wide: Convert highest AI token -> Yours, +$2 & +2 Stab!",
+    desc: "Unleash a crimson soul-tether across the cavern (Board-Wide): targets the highest-row AI token on the entire board, converting it into your Amber Player Token while restoring +2 Seismic Stability and minting +$2 Gold!"
+  },
+  tectonic_press: {
+    id: "tectonic_press",
+    name: "Dwarven Stamp Mill",
+    cost: 2,
+    price: 13,
+    tier: 4,
+    icon: "🔨",
+    shortDesc: "Pulverize ALL Stone in 3 cols (+$2 ea) + top AI & +2 Stab!",
+    desc: "Drop three cast-iron ore stamps across the target column and its neighbors: shatters EVERY Petrified Stone across all 3 columns (+$2 Gold per stone, max +$6), plus shatters the top AI token in the center column if fewer than 2 stones existed (+2 Stability)!"
+  },
 
   // --------------------------------------------------------------------------
-  // TIER 5 ARCANE CARDS (Act V — Unlocks after Boss Fight 4, 6 Cards)
+  // TIER 5 ARCANE CARDS (Act V — Unlocks after Boss Fight 4, 12 Cards)
   // --------------------------------------------------------------------------
   abyssal_upheaval: {
     id: 'abyssal_upheaval',
@@ -343,6 +593,66 @@ const CARD_CATALOG = {
     shortDesc: 'Convert col AI/Stone to yours, drop Player token & +3 Stab!',
     desc: 'Blinding Abyssal Benediction: sanctifies the highest AI or Stone blocker in the target column into your Amber Player Token, drops 1 additional Amber Player Token on top of the column, and restores +3 Seismic Stability!'
   },
+  twin_eclipse: {
+    id: "twin_eclipse",
+    name: "Syzygy Twin Eclipse",
+    cost: 2,
+    price: 15,
+    tier: 5,
+    icon: "🌗",
+    shortDesc: "Mastery: Drop 1 Player token in col + 1 in neighbor & +2 Stab!",
+    desc: "Celestial Syzygy Alignment: simultaneously drops 1 Amber Player Token into your chosen column AND 1 Amber Player Token into an open adjacent neighbor column, plus restores +2 Seismic Stability!"
+  },
+  chronos_rewind: {
+    id: "chronos_rewind",
+    name: "Chronos Hourglass Shatter",
+    cost: 2,
+    price: 15,
+    tier: 5,
+    icon: "⌛",
+    shortDesc: "Board-Wide: Erase 2 highest AI tokens, Draw 1 & +3 Stab!",
+    desc: "Smash a gilded hourglass (Board-Wide): rewinds the opponent's momentum by shattering up to 2 highest-row AI tokens across the board, drawing 1 Arcane Card, and restoring +3 Seismic Stability!"
+  },
+  philosopher_stone: {
+    id: "philosopher_stone",
+    name: "Rubedo Philosopher's Stone",
+    cost: 2,
+    price: 16,
+    tier: 5,
+    icon: "♦️",
+    shortDesc: "Board-Wide: Transmute 2 Stones -> Your Tokens & +$4!",
+    desc: "Invoke the Alchemical Magnum Opus (Board-Wide): transmutes up to 2 Petrified Stone tokens anywhere on the board into your Amber Player Tokens (if fewer than 2 Stones exist, also converts 1 exposed AI token) and mints +$4 Gold!"
+  },
+  void_singularity: {
+    id: "void_singularity",
+    name: "Pocket Event Horizon",
+    cost: 3,
+    price: 16,
+    tier: 5,
+    icon: "🕳️",
+    shortDesc: "Crush top AI in col & pull 2 neighbor Player tokens onto col!",
+    desc: "Tear open a gravitational singularity above a column: crushes the topmost AI/Stone blocker in that column, then pulls up to 2 of your exposed surface tokens from neighboring columns onto the top of the target column (+2 Stability)!"
+  },
+  ophanim_wheel: {
+    id: "ophanim_wheel",
+    name: "Blazing Ophanim Chariot",
+    cost: 3,
+    price: 16,
+    tier: 5,
+    icon: "☸️",
+    shortDesc: "Turn col blocker -> Wild, drop Player token & Gild neighbors!",
+    desc: "Summon interlocking wheels of celestial fire: converts the highest AI or Stone blocker in the column into a Wild Prismatic Token, drops 1 Amber Player Token on top, and gilds the next open slot in both adjacent columns!"
+  },
+  ragnarok_anvil: {
+    id: "ragnarok_anvil",
+    name: "World-Breaker Forge Hammer",
+    cost: 3,
+    price: 17,
+    tier: 5,
+    icon: "⚒️",
+    shortDesc: "Shatter 2 blockers in col, drop Player token, +$3 & +3 Stab!",
+    desc: "Bring down the mythic forge maul on a column: shatters up to 2 AI or Stone blockers in that column, drops 1 Amber Player Token onto the cleared stack, and awards +$3 Gold & +3 Seismic Stability!"
+  },
 
   // --------------------------------------------------------------------------
   // CURSE CARD (Tier 0 — Injected by Wheel of Fate)
@@ -364,22 +674,22 @@ const ROULETTE_WEDGES = [
   {
     id: 'jackpot_hoard',
     name: 'Jackpot Hoard',
-    shortLabel: '+$15 & Midas Eye',
+    shortLabel: '+$12 & Prize Token',
     icon: '👑',
     isCurse: false,
     color: '#d97706',
     accent: '#fde047',
-    desc: 'JACKPOT BLESSING! Grants +$15 Gold Coins and +1 Golden Midas Eye Reserve Token!'
+    desc: 'JACKPOT BLESSING! Grants +$12 Gold (+$15 in Acts IV–V) and +1 top-tier unlocked Reserve Token!'
   },
   {
     id: 'pickpocket_gremlin',
     name: 'Pickpocket Gremlin',
-    shortLabel: '-50% Gold',
+    shortLabel: '-50% Gold / Lien',
     icon: '👺',
     isCurse: true,
     color: '#881337',
     accent: '#fb7185',
-    desc: 'CURSED HAZARD! A subterranean gremlin ambushes your pouch and steals 50% of your current Gold!'
+    desc: 'CURSED HAZARD! Steals 50% of your Gold—or slaps a 50% Gremlin Bounty Lien on next floor’s clear payout if your pouch is under $6!'
   },
   {
     id: 'relic_vault',
@@ -557,7 +867,7 @@ const RESERVE_CATALOG = {
 };
 
 // ============================================================================
-// SYNERGISTIC GAMBITS (16 Total across Tiers 1–5)
+// SYNERGISTIC GAMBITS (32 Total across Tiers 1–5)
 // ============================================================================
 const GAMBIT_CATALOG = {
   // TIER 1 (Act I — 4 Gambits)
@@ -593,6 +903,38 @@ const GAMBIT_CATALOG = {
     tier: 1,
     desc: 'Tier 1 Center Axis: Dropping a token into the center column (Col 4) awards +$1 Gold and restores +1 Seismic Stability!'
   },
+  miner_helmet: {
+    id: "miner_helmet",
+    name: "Carbide Miner's Headlamp",
+    icon: "🪖",
+    price: 6,
+    tier: 1,
+    desc: "Tier 1 Gear: Start every floor with +1 extra Enchanted Slot on the board and +1 bonus Seismic Stability!"
+  },
+  tin_lunchbox: {
+    id: "tin_lunchbox",
+    name: "Dented Tin Lunchbox",
+    icon: "🍱",
+    price: 7,
+    tier: 1,
+    desc: "Tier 1 Rations: Clearing any floor awards +$3 bonus Gold alongside your floor bounty!"
+  },
+  lodestone_ring: {
+    id: "lodestone_ring",
+    name: "Iron Lodestone Signet",
+    icon: "💍",
+    price: 7,
+    tier: 1,
+    desc: "Tier 1 Flank Axis: Dropping a token into the inner flank columns (Col 2 or Col 6) awards +$1 Gold and +1 Seismic Stability!"
+  },
+  chalk_pouch: {
+    id: "chalk_pouch",
+    name: "Climber's Rosin Chalk Bag",
+    icon: "👝",
+    price: 8,
+    tier: 1,
+    desc: "Tier 1 Grip: Deploying your first Tactical Reserve Token on each floor refunds +1 Mana Crystal and mints +$2 Gold!"
+  },
 
   // TIER 2 (Act II — Unlocks after Boss Fight 1, 3 Gambits)
   amber_flea: {
@@ -619,6 +961,30 @@ const GAMBIT_CATALOG = {
     tier: 2,
     desc: 'Tier 2 Distillation: Casting 2 Arcane Cards in the same turn distills +1 Mana Crystal and +$1 Gold (once per turn)!'
   },
+  spore_filter: {
+    id: "spore_filter",
+    name: "Charcoal Spore Respirator",
+    icon: "😷",
+    price: 8,
+    tier: 2,
+    desc: "Tier 2 Hazmat: Grants full immunity to Cursed Spore Slots—landing on one purges it into +$3 Gold & +1 Stability! Also spawns +1 Spider Web Slot each floor."
+  },
+  brass_sextant: {
+    id: "brass_sextant",
+    name: "Subterranean Brass Sextant",
+    icon: "📐",
+    price: 9,
+    tier: 2,
+    desc: "Tier 2 Descent Angle: Dropping tokens in descending columns (e.g., Col 5 → 4 → 3) triggers a triangulation surge for +1 Mana & +$2 Gold!"
+  },
+  smuggler_dice: {
+    id: "smuggler_dice",
+    name: "Weighted Smuggler's Bones",
+    icon: "🎲",
+    price: 9,
+    tier: 2,
+    desc: "Tier 2 Contraband: Grants 1 Free Bazaar Reroll every shop visit, and boosts Knucklebones, Bone Die & Fool's Penny luck (+1 to dice & +$1 Gold)!"
+  },
 
   // TIER 3 (Act III — Unlocks after Boss Fight 2, 3 Gambits)
   dali_clock: {
@@ -627,7 +993,7 @@ const GAMBIT_CATALOG = {
     icon: '🕰️',
     price: 10,
     tier: 3,
-    desc: 'Tier 3 Melting Time: Exclusively unlocks live Grandmaster AI evaluation scores above all 7 columns, and Gravity Inversion, Lodestone Polarity, Transmute, Steam Piston & Abyssal Upheaval cost -1 Mana!'
+    desc: 'Tier 3 Melting Time: Unlocks live Grandmaster AI column evaluations, and your first spatial-warp card each turn (Inversion, Lodestone, Transmute, Steam Piston, or Abyssal Upheaval) costs -1 Mana!'
   },
   echo_bell: {
     id: 'echo_bell',
@@ -635,7 +1001,7 @@ const GAMBIT_CATALOG = {
     icon: '🔔',
     price: 11,
     tier: 3,
-    desc: 'Tier 3 Resonance: Deploying a Special Reserve Token triggers its landing effect a second time & grants +$1 Gold!'
+    desc: 'Tier 3 Resonance: Deploying a Tier 1–3 Reserve Token triggers its landing effect a second time (+$1 Gold); Tier 4–5 Apex Reserve Tokens instead pulse for +$2 Gold & +1 Seismic Stability!'
   },
   jalapeno_overdrive: {
     id: 'jalapeno_overdrive',
@@ -645,6 +1011,30 @@ const GAMBIT_CATALOG = {
     tier: 3,
     desc: 'Tier 3 Spicy Ignition: Start each floor with +1 Mana. Every 2 tokens shattered converts 1 random AI token into your color!'
   },
+  spider_brooch: {
+    id: "spider_brooch",
+    name: "Venomous Brood Brooch",
+    icon: "🕷️",
+    price: 10,
+    tier: 3,
+    desc: "Tier 3 Silk Snare: Start every floor with +2 extra Spider Web Slots, and whenever an AI token gets trapped in a Web Slot, gain +$3 Gold & draw 1 Card!"
+  },
+  quicksilver_hourglass: {
+    id: "quicksilver_hourglass",
+    name: "Quicksilver Pendulum Glass",
+    icon: "⏳",
+    price: 11,
+    tier: 3,
+    desc: "Tier 3 Cadence: At the start of every 4th turn on a floor (Turns 4, 8, 12...), gain +1 Mana Crystal, draw +1 Arcane Card, and restore +2 Stability!"
+  },
+  blast_goggles: {
+    id: "blast_goggles",
+    name: "Dwarven Sapper Goggles",
+    icon: "🥽",
+    price: 11,
+    tier: 3,
+    desc: "Tier 3 Demolitionist: Your first token shatter each turn also generates +1 Mana Crystal and +1 Seismic Stability!"
+  },
 
   // TIER 4 (Act IV — Unlocks after Boss Fight 3, 3 Gambits)
   obsidian_cat: {
@@ -653,7 +1043,7 @@ const GAMBIT_CATALOG = {
     icon: '🐈‍⬛',
     price: 12,
     tier: 4,
-    desc: "Tier 4 Nine Lives: Shatters the AI's winning 4th token once per floor + grants +$2 Gold whenever ANY token is shattered!"
+    desc: "Tier 4 Nine Lives: Shatters the AI's winning 4th token once per floor + grants +$2 Bounty Gold per shatter action!"
   },
   jeweler_loupe: {
     id: 'jeweler_loupe',
@@ -669,7 +1059,31 @@ const GAMBIT_CATALOG = {
     icon: '🍷',
     price: 14,
     tier: 4,
-    desc: 'Tier 4 Sanguine Harvest: Whenever ANY token is shattered on the board, restore +1 Seismic Stability and gain +$1 Gold per token shattered!'
+    desc: 'Tier 4 Sanguine Harvest: Shattering tokens restores +1 Seismic Stability (up to +2/turn) and mints +$1 Gold per token (up to +$2/action)!'
+  },
+  gilded_pickaxe_head: {
+    id: "gilded_pickaxe_head",
+    name: "Auric Assay Pick-Head",
+    icon: "⛏️",
+    price: 12,
+    tier: 4,
+    desc: "Tier 4 Motherlode: Start every floor with +$2 Gold, and your first token dropped into an empty column each floor gilds the slot above it & mints +$2 Gold!"
+  },
+  void_prism_monocle: {
+    id: "void_prism_monocle",
+    name: "Astral Singularity Lens",
+    icon: "🔮",
+    price: 13,
+    tier: 4,
+    desc: "Tier 4 Foresight: Expands your maximum Hand Size by +1 card while equipped, and triggering any Wild Amplifier Slot grants +1 Mana & +$2 Gold!"
+  },
+  blood_anvil_crest: {
+    id: "blood_anvil_crest",
+    name: "Executioner's Iron Crest",
+    icon: "🛡️",
+    price: 14,
+    tier: 4,
+    desc: "Tier 4 Brutality: Start Boss floors with +3 Stability, double all Overkill Connect-4 Gold payouts (2x), and gain +$2 bonus Gold on standard 4-in-a-row wins!"
   },
 
   // TIER 5 (Act V — Unlocks after Boss Fight 4, 3 Gambits)
@@ -695,7 +1109,31 @@ const GAMBIT_CATALOG = {
     icon: '🧪',
     price: 16,
     tier: 5,
-    desc: 'Tier 5 Universal Solvent: Start every floor with +1 Mana, and clearing a floor dissolves all Petrified Stone on the board for +$2 bonus Gold each (minimum +$3 Gold)!'
+    desc: 'Tier 5 Universal Solvent: Start every floor with +1 Mana, and clearing a floor dissolves all Petrified Stone on the board for +$2 bonus Gold each (minimum +$2 Gold)!'
+  },
+  ouroboros_signet: {
+    id: "ouroboros_signet",
+    name: "Eternal Ouroboros Torc",
+    icon: "🐍",
+    price: 15,
+    tier: 5,
+    desc: "Tier 5 Eternity: Start every floor with +1 Mana. The first Arcane Card you cast each floor conjures a free Astral Copy into your floor Draw Pile & mints +$2 Gold!"
+  },
+  phoenix_cinder: {
+    id: "phoenix_cinder",
+    name: "Undying Phoenix Cinder",
+    icon: "🔥",
+    price: 16,
+    tier: 5,
+    desc: "Tier 5 Rebirth: Start every floor with +2 Stability. Once per floor when Stability hits ≤0, prevents collapse—restoring 5 Stability, shattering 2 AI/Stone tokens & minting +$3 Gold!"
+  },
+  crown_of_magnificence: {
+    id: "crown_of_magnificence",
+    name: "Sovereign's Astral Crown",
+    icon: "👑",
+    price: 17,
+    tier: 5,
+    desc: "Tier 5 Regalia: Start every floor with +1 Mana, +1 extra Opening Card Draw, +1 Gilded Slot, and +1 Volatile Spice Slot on the board!"
   }
 };
 
@@ -980,6 +1418,130 @@ const C4_LORE_TOOLTIPS = {
     dead_weight: {
       loreShortDesc: 'Curse • Spend mana to banish',
       loreDesc: '“Hexed burden.” Clutters your hand until you spend mana on any column to pulverize it forever.'
+    },
+    chalk_line: {
+      loreShortDesc: "Snap chalk • Gild empty base",
+      loreDesc: "“Plumb and true.” Marks an empty column’s foundation with a golden ring, or shakes loose two coins from an active stack."
+    },
+    miner_canary: {
+      loreShortDesc: "Cleanse air • Draw & steady",
+      loreDesc: "“Sings until the air sours.” Purges toxic spores from a column, draws a spell, and calms the trembling ceiling."
+    },
+    flint_striker: {
+      loreShortDesc: "Crack top stone or spark Spice",
+      loreDesc: "“Shower of hot sparks.” Splits an exposed stone blocker into coin and mana, or seeds an open slot with fiery Spice."
+    },
+    piton_spike: {
+      loreShortDesc: "Stone step + Gilded ring above",
+      loreDesc: "“Driven into solid rock.” Drops a stone foothold into the column and crowns the slot above it with gold."
+    },
+    copper_diviner: {
+      loreShortDesc: "Dowse 3 cols for ring gold",
+      loreDesc: "“Twitches over rich veins.” Pays out coin for nearby enchanted rings and coaxes gold from barren rock."
+    },
+    bat_whistle: {
+      loreShortDesc: "Free echo • Draw, coin & rally",
+      loreDesc: "“Heard only by wings in the dark.” Costs no mana; draws a card, pockets a coin, and steadies the roof when outnumbered."
+    },
+    shale_wedge: {
+      loreShortDesc: "Knock out column base blocker",
+      loreDesc: "“Undercut the foundation.” Chips away an enemy or stone piece at the very bottom of a column so the stack drops."
+    },
+    cobweb_spindle: {
+      loreShortDesc: "Spin twin Web traps nearby",
+      loreDesc: "“Sticky brood-thread.” Rigs neighboring open slots with spider webs that petrify incoming AI tokens into stone."
+    },
+    fool_magnet: {
+      loreShortDesc: "Yank neighbor foe into Stone",
+      loreDesc: "“Warped attraction.” Rips the top enemy token off a neighboring stack and slams it down here as dead stone."
+    },
+    lantern_oil: {
+      loreShortDesc: "Burn top blocker -> Spice ring",
+      loreDesc: "“Searing amber oil.” Incinerates a column’s top blocker and leaves the slot blazing with Volatile Spice."
+    },
+    seismic_tambourine: {
+      loreShortDesc: "Quake shatters 2 board Stones",
+      loreDesc: "“Jangling tremor-rings.” Vibrates at the exact pitch of petrified stone, cracking two blockers across the board into coin."
+    },
+    mushroom_ring: {
+      loreShortDesc: "Gild slot • Draw 1 • Steady +2",
+      loreDesc: "“Benevolent mycelium.” Replaces toxic spores with a golden fairy ring, drawing a fresh spell and calming the cavern."
+    },
+    slag_ladle: {
+      loreShortDesc: "Smelt column Stone into yours",
+      loreDesc: "“Foundry crucible pour.” Re-casts dead stone inside a column into glowing amber—or pours a fresh stone plug with refund mana."
+    },
+    grappling_hook: {
+      loreShortDesc: "Hoist your buried token to top",
+      loreDesc: "“Ratcheting brass winch.” Snags your deepest buried piece in the column and hauls it above every blocker."
+    },
+    prism_lens: {
+      loreShortDesc: "Seed Amplifier ring & draw",
+      loreDesc: "“Splits lantern-light into seven.” Imbues the next empty cell with a Wild Amplifier ring and illuminates a card."
+    },
+    centrifuge_drum: {
+      loreShortDesc: "Fling top blocker next door",
+      loreDesc: "“Separates gold from dross.” Hurls a column’s top blocker sideways into a neighboring lane as dead stone."
+    },
+    leech_jar: {
+      loreShortDesc: "Drain rival to Stone +1 Mana",
+      loreDesc: "“Sanguine apothecary cure.” Sucks the life out of a rival token—leaving neutral stone while refunding mana and stability."
+    },
+    powder_charge: {
+      loreShortDesc: "Demolish column base blockers",
+      loreDesc: "“Tamped demolition bundle.” Blows up two enemy or stone blockers near the bottom of a column, dropping upper pieces into place."
+    },
+    mirror_shard: {
+      loreShortDesc: "Mirror-swap opposite columns",
+      loreDesc: "“Through the cavern glass.” Trades an entire column stack with its mirror twin on the opposite side of the board."
+    },
+    gold_pan: {
+      loreShortDesc: "Wash stone -> 2 Gilded rings",
+      loreDesc: "“Swirl away the gravel.” Dissolves all stone blockers in a column and leaves gleaming Gilded rings behind."
+    },
+    tesla_pylon: {
+      loreShortDesc: "Chain-zap 2 foes & +1 Mana",
+      loreDesc: "“High-voltage arc.” Vaporizes an enemy piece in the column, leaps next door to zap another, and sparks back one mana."
+    },
+    sandworm_lure: {
+      loreShortDesc: "Wyrm eats 3 column-base foes",
+      loreDesc: "“Rhythmic thumping.” Lures a tunnel worm that swallows enemy and stone foundations across three adjacent columns."
+    },
+    astral_compass: {
+      loreShortDesc: "Drop piece • Gild • Draw 2",
+      loreDesc: "“Chart the subterranean stars.” Places your amber token, crowns it with a golden ring, and draws two fresh spells."
+    },
+    vampiric_siphon: {
+      loreShortDesc: "Steal highest rival piece on board",
+      loreDesc: "“Drinks from the apex.” Seizes the highest enemy token anywhere on the board and turns it warm amber."
+    },
+    tectonic_press: {
+      loreShortDesc: "Crush 3-col stone & top foe",
+      loreDesc: "“Triple-hammer ore crusher.” Pulverizes every stone blocker across three neighboring columns into gold coins."
+    },
+    twin_eclipse: {
+      loreShortDesc: "Drop twin pieces side-by-side",
+      loreDesc: "“Two moons align.” Drops two of your amber tokens side-by-side into adjacent columns in a single cast."
+    },
+    chronos_rewind: {
+      loreShortDesc: "Unmake 2 highest rival pieces",
+      loreDesc: "“Turn back the enemy’s hand.” Erases two exposed rival tokens from the board, draws a spell, and restores ceiling time."
+    },
+    philosopher_stone: {
+      loreShortDesc: "Turn 2 board Stones into yours",
+      loreDesc: "“The Red Work completed.” Awakens dead petrified stones across the board into glowing amber pieces and pure gold."
+    },
+    void_singularity: {
+      loreShortDesc: "Pull nearby pieces into 1 spire",
+      loreDesc: "“Inescapable gravity well.” Crushes the top blocker here and drags your nearby tokens laterally onto this spire."
+    },
+    ophanim_wheel: {
+      loreShortDesc: "Wild-sanctify + drop + 2 Gilds",
+      loreDesc: "“Wheels within wheels.” Turns a blocker into prismatic Wild light, drops your piece above it, and gilds neighboring columns."
+    },
+    ragnarok_anvil: {
+      loreShortDesc: "Smash 2 blockers + drop + coin",
+      loreDesc: "“Forged in the core.” Pulverizes two blockers in the target column, plants your amber token, and shores up the cavern."
     }
   },
 
@@ -1067,12 +1629,60 @@ const C4_LORE_TOOLTIPS = {
     },
     alkahest_vial: {
       loreDesc: '“Universal solvent.” Grants extra starting mana and dissolves all stone on the board into gold upon floor victory.'
+    },
+    miner_helmet: {
+      loreDesc: "“Bright brass reflector.” Illuminates an extra enchanted board ring on every floor and shores up starting ceiling stability."
+    },
+    tin_lunchbox: {
+      loreDesc: "“Emergency shift rations.” Tucks away three extra gold coins every time you survive a cavern floor."
+    },
+    lodestone_ring: {
+      loreDesc: "“Twin magnetic poles.” Rewards bonus coin and stability whenever you play down the second or sixth column."
+    },
+    chalk_pouch: {
+      loreDesc: "“Dry grip for slick stone.” Your first side-pouch token deployed each floor sparks bonus mana and two gold coins."
+    },
+    spore_filter: {
+      loreDesc: "“Activated charcoal canister.” Turns toxic Cursed Spores into harmless gold and stability, and seeds an extra Web trap."
+    },
+    brass_sextant: {
+      loreDesc: "“Sight the downward slope.” Dropping three pieces in descending right-to-left steps sparks bonus mana and gold."
+    },
+    smuggler_dice: {
+      loreDesc: "“Lead-filled ivory.” Guarantees one free Bazaar restock each floor and tips every dice or coin gamble in your favor."
+    },
+    spider_brooch: {
+      loreDesc: "“Eight-legged cameo.” Seeds extra spider webs each floor and rewards gold and card draw whenever the rival steps into one."
+    },
+    quicksilver_hourglass: {
+      loreDesc: "“Mercury flows fourfold.” Every fourth turn chimes with bonus mana, extra spell draw, and ceiling reinforcement."
+    },
+    blast_goggles: {
+      loreDesc: "“Smoked quartz lenses.” Your first demolition shatter each turn channels shockwaves into bonus mana and stability."
+    },
+    gilded_pickaxe_head: {
+      loreDesc: "“Solid gold point.” Grants floor starting coin, and your first drop into a fresh column crowns it with a Gilded ring."
+    },
+    void_prism_monocle: {
+      loreDesc: "“Gaze beyond the veil.” Lets you hold one additional arcane card in hand and supercharges Wild Amplifier slots."
+    },
+    blood_anvil_crest: {
+      loreDesc: "“Forged for overkill.” Fortifies you against Bosses and doubles the golden payout of multi-line or 5-in-a-row victories."
+    },
+    ouroboros_signet: {
+      loreDesc: "“End is beginning.” Grants bonus starting mana, and the first spell you cast each floor echoes back into your draw pile."
+    },
+    phoenix_cinder: {
+      loreDesc: "“Ashes of the deep.” Shores up starting stability, and once per floor erupts when the ceiling collapses—restoring time and blasting foes."
+    },
+    crown_of_magnificence: {
+      loreDesc: "“Diadem of the deep king.” Crowns every floor with extra mana, an additional opening spell, a Gilded ring, and a Spice ring."
     }
   },
 
   wheel: {
-    jackpot_hoard: 'A royal windfall of gold coins and a Golden Midas Eye token!',
-    pickpocket_gremlin: 'A cave gremlin ambushes your pouch and runs off with half your gold!',
+    jackpot_hoard: 'A royal windfall of gold coins and a top-tier unlocked Reserve token!',
+    pickpocket_gremlin: 'Steals half your gold—or garnishes half of next floor’s bounty if your pouch is nearly empty!',
     relic_vault: 'Cracks open an ancient vault containing a free Gambit Relic!',
     cave_in_hazard: 'Starts the next floor with falling stone blockers and a weakened ceiling!',
     arcane_surge: 'Charges the next floor with bonus mana and a volatile Jalapeño Bomb!',
@@ -1165,7 +1775,38 @@ const C4_SHOP_WHISPERS = {
     brimstone_beam: '“Blood-sulfur barrage.”',
     basilisk_gaze: '“Lethal reptilian stare.”',
     seraphim_halo: '“Six-winged benediction.”',
-    dead_weight: '“Hexed burden.”'
+    dead_weight: '“Hexed burden.”',
+    chalk_line: "“Snap the taut white cord.”",
+    miner_canary: "“Sings in the deep dark.”",
+    flint_striker: "“Sparks from iron and pyrite.”",
+    piton_spike: "“Hammered into the cliffside.”",
+    copper_diviner: "“Trembles over hidden gold.”",
+    bat_whistle: "“Silent to mortal ears.”",
+    shale_wedge: "“Driven beneath the base.”",
+    cobweb_spindle: "“Wound with sticky cave silk.”",
+    fool_magnet: "“Attracts all the wrong metal.”",
+    lantern_oil: "“Rendered from blind leviathans.”",
+    seismic_tambourine: "“Shakes brittle stone to dust.”",
+    mushroom_ring: "“Glows with gentle gold.”",
+    slag_ladle: "“Brimming with liquid amber.”",
+    grappling_hook: "“Three prongs on a taut chain.”",
+    prism_lens: "“Splits darkness into spectrums.”",
+    centrifuge_drum: "“Whirring separation drum.”",
+    leech_jar: "“Thirsty apothecary specimens.”",
+    powder_charge: "“Short fuse, heavy boom.”",
+    mirror_shard: "“Reflects the opposite wall.”",
+    gold_pan: "“Color in the bottom of the pan!”",
+    tesla_pylon: "“Hums with blue cavern lightning.”",
+    sandworm_lure: "“Thump... thump... CRUNCH.”",
+    astral_compass: "“Charts unseen ley-lines.”",
+    vampiric_siphon: "“Drinks from the highest spire.”",
+    tectonic_press: "“Three iron rams fall as one.”",
+    twin_eclipse: "“Twin orbs fall in lockstep.”",
+    chronos_rewind: "“Unwinds two enemy turns.”",
+    philosopher_stone: "“Lead and stone into amber gold.”",
+    void_singularity: "“Bends adjacent lanes inward.”",
+    ophanim_wheel: "“Eyes of fire upon brass rims.”",
+    ragnarok_anvil: "“Splits mountains and monarchs.”"
   },
   reserves: {
     fools_penny: '“Heads you win.”',
@@ -1196,7 +1837,23 @@ const C4_SHOP_WHISPERS = {
     crimson_chalice: '“Sanguine blood harvest.”',
     flywheel_coil: '“Perpetual kinetic dynamo.”',
     sacred_heart_prism: '“Blessed prismatic radiance.”',
-    alkahest_vial: '“Universal stone solvent.”'
+    alkahest_vial: '“Universal stone solvent.”',
+    miner_helmet: "“Lights hidden seams in the dark.”",
+    tin_lunchbox: "“Still holds three lucky coins.”",
+    lodestone_ring: "“Hums along the inner flanks.”",
+    chalk_pouch: "“Dusted with dry white rosin.”",
+    spore_filter: "“Breathe easy in the spore-mist.”",
+    brass_sextant: "“Measures the descending arc.”",
+    smuggler_dice: "“Never rolls snake-eyes twice.”",
+    spider_brooch: "“Every web vibrates back to you.”",
+    quicksilver_hourglass: "“Strikes on the fourth beat.”",
+    blast_goggles: "“Built for close-range blasts.”",
+    gilded_pickaxe_head: "“Strikes gold on first swing.”",
+    void_prism_monocle: "“Holds an extra spell in mind.”",
+    blood_anvil_crest: "“Rewards overwhelming victory.”",
+    ouroboros_signet: "“Your opening spell returns.”",
+    phoenix_cinder: "“Blazes brightest at zero hour.”",
+    crown_of_magnificence: "“Worn by the Sovereign below.”"
   }
 };
 

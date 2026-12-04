@@ -8,10 +8,14 @@ class SubterraneanChiptuneEngine {
     this.isPlaying = false;
     this.isPausedForModal = false;
     this.isPausedForLevelIntro = false;
+    this.isPausedForBackground = false;
     this.hasStartedAfterDifficulty = false;
     this.currentMode = 'cavern'; // 'cavern' | 'boss1' | 'boss2' | 'boss3' | 'bazaar' | 'roulette'
     this.isSpinOverdrive = false;
     this.stepIndex = 0;
+    this.nextStepTime = 0;
+    this.lookaheadMs = 25;
+    this.scheduleAheadSec = 0.10;
     this.timerId = null;
     this.noiseBuffer = null;
 
@@ -712,6 +716,7 @@ class SubterraneanChiptuneEngine {
       if (!this.isPlaying) {
         this.play();
       } else if (modeChanged) {
+        this.nextStepTime = 0;
         this.restartLoopTimer();
       }
     }
@@ -732,6 +737,7 @@ class SubterraneanChiptuneEngine {
       this.currentMode = this.resolveModeName(targetBgmMode);
     }
     this.stepIndex = 0;
+    this.nextStepTime = 0;
     this.isSpinOverdrive = false;
     this.isPausedForLevelIntro = true;
     this.stop();
@@ -740,7 +746,7 @@ class SubterraneanChiptuneEngine {
   resumeAfterLevelIntro() {
     this.isPausedForLevelIntro = false;
     this.hasStartedAfterDifficulty = true;
-    if (userSettings.musicEnabled && !this.isPausedForModal) {
+    if (userSettings.musicEnabled && !this.isPausedForModal && !this.isPausedForBackground) {
       this.play();
     }
   }
@@ -750,18 +756,21 @@ class SubterraneanChiptuneEngine {
       !this.hasStartedAfterDifficulty ||
       !userSettings.musicEnabled ||
       this.isPausedForModal ||
-      this.isPausedForLevelIntro
+      this.isPausedForLevelIntro ||
+      this.isPausedForBackground
     ) {
       return;
     }
     this.sfx.init();
     if (this.isPlaying) return;
     this.isPlaying = true;
+    this.nextStepTime = 0;
     this.restartLoopTimer();
   }
 
   stop() {
     this.isPlaying = false;
+    this.nextStepTime = 0;
     if (this.timerId) {
       clearInterval(this.timerId);
       this.timerId = null;
@@ -775,27 +784,59 @@ class SubterraneanChiptuneEngine {
 
   resumeFromSettings() {
     this.isPausedForModal = false;
-    if (this.hasStartedAfterDifficulty && userSettings.musicEnabled && !this.isPausedForLevelIntro) {
+    if (this.hasStartedAfterDifficulty && userSettings.musicEnabled && !this.isPausedForLevelIntro && !this.isPausedForBackground) {
       this.play();
     }
   }
 
   restartLoopTimer() {
     if (this.timerId) clearInterval(this.timerId);
-    const activeTrack = this.getActiveTrack();
-    const bpm = this.getEffectiveBpm(activeTrack);
-    const stepMs = Math.round((60 / bpm / 4) * 1000);
-    this.timerId = setInterval(() => this.tickStep(), stepMs);
+    const ctx = this.ctx;
+    if (ctx && ctx.state === 'running' && this.nextStepTime <= 0) {
+      this.nextStepTime = ctx.currentTime + 0.015;
+    }
+    this.timerId = setInterval(() => this.runLookaheadScheduler(), this.lookaheadMs);
   }
 
-  tickStep() {
+  runLookaheadScheduler() {
     if (
       !this.isPlaying ||
       this.isPausedForModal ||
       this.isPausedForLevelIntro ||
+      this.isPausedForBackground ||
       !userSettings.musicEnabled
     ) {
       return;
+    }
+    const ctx = this.ctx;
+    // Prevent suspended/interrupted AudioContext t=0 oscillator pile-up on mobile Safari/Chrome!
+    if (!ctx || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    if (this.nextStepTime <= 0 || this.nextStepTime < now - 0.12) {
+      this.nextStepTime = now + 0.015;
+    }
+
+    let guard = 0;
+    while (this.nextStepTime < now + this.scheduleAheadSec && guard < 4) {
+      const stepDur = this.tickStep(this.nextStepTime);
+      if (!stepDur || stepDur <= 0) break;
+      this.nextStepTime += stepDur;
+      guard++;
+    }
+  }
+
+  tickStep(scheduledTime = null) {
+    const isDirectCall = scheduledTime === null;
+    if (
+      !isDirectCall &&
+      (!this.isPlaying ||
+        this.isPausedForModal ||
+        this.isPausedForLevelIntro ||
+        this.isPausedForBackground ||
+        !userSettings.musicEnabled)
+    ) {
+      return 0;
     }
 
     // Dynamic Roulette Spin Overdrive check (132 BPM -> 156 BPM while silver ball is spinning)
@@ -803,19 +844,19 @@ class SubterraneanChiptuneEngine {
       const spinningNow = !!rouletteSim.isSpinning;
       if (spinningNow !== this.isSpinOverdrive) {
         this.isSpinOverdrive = spinningNow;
-        this.restartLoopTimer();
       }
     } else if (this.isSpinOverdrive) {
       this.isSpinOverdrive = false;
     }
 
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx) return 0;
+    if (!isDirectCall && ctx.state !== 'running') return 0;
 
     const track = this.getActiveTrack();
     const bpm = this.getEffectiveBpm(track);
     const stepDur = 60 / bpm / 4;
-    const now = ctx.currentTime;
+    const now = isDirectCall ? ctx.currentTime : scheduledTime;
     const trackLen = (track.bass && track.bass.length) ? track.bass.length : 64;
     const idx = this.stepIndex % trackLen;
     const isBoss = this.isBossMode();
@@ -949,6 +990,7 @@ class SubterraneanChiptuneEngine {
     }
 
     this.stepIndex = (this.stepIndex + 1) % trackLen;
+    return stepDur;
   }
 
   playChipTone(freq, type, startTime, duration, peakGain, vibrato = false, cutoffHz = 2400, vibratoDepth = 1.008) {
@@ -976,6 +1018,11 @@ class SubterraneanChiptuneEngine {
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      try { osc.disconnect(); } catch (_) {}
+      try { filter.disconnect(); } catch (_) {}
+      try { gain.disconnect(); } catch (_) {}
+    };
 
     osc.start(startTime);
     osc.stop(startTime + duration + 0.01);
@@ -995,6 +1042,10 @@ class SubterraneanChiptuneEngine {
       osc.frequency.exponentialRampToValueAtTime(28, startTime + 0.078);
       osc.connect(gain);
       gain.connect(ctx.destination);
+      osc.onended = () => {
+        try { osc.disconnect(); } catch (_) {}
+        try { gain.disconnect(); } catch (_) {}
+      };
       osc.start(startTime);
       osc.stop(startTime + 0.09);
     } else if (kind === 'T') {
@@ -1006,6 +1057,10 @@ class SubterraneanChiptuneEngine {
       osc.frequency.exponentialRampToValueAtTime(75, startTime + 0.088);
       osc.connect(gain);
       gain.connect(ctx.destination);
+      osc.onended = () => {
+        try { osc.disconnect(); } catch (_) {}
+        try { gain.disconnect(); } catch (_) {}
+      };
       osc.start(startTime);
       osc.stop(startTime + 0.10);
     } else if (kind === 'S' || kind === 'H' || kind === 'O' || kind === 'C') {
@@ -1030,8 +1085,13 @@ class SubterraneanChiptuneEngine {
       noise.connect(filter);
       filter.connect(gain);
       gain.connect(ctx.destination);
+      noise.onended = () => {
+        try { noise.disconnect(); } catch (_) {}
+        try { filter.disconnect(); } catch (_) {}
+        try { gain.disconnect(); } catch (_) {}
+      };
       noise.start(startTime);
-      noise.stop(startTime + dur);
+      noise.stop(startTime + dur + 0.005);
     }
   }
 
@@ -1044,6 +1104,20 @@ class SubterraneanChiptuneEngine {
 }
 
 const bgm = new SubterraneanChiptuneEngine(sfx);
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      bgm.isPausedForBackground = true;
+      bgm.stop();
+    } else {
+      bgm.isPausedForBackground = false;
+      if (bgm.hasStartedAfterDifficulty && userSettings.musicEnabled && !bgm.isPausedForModal && !bgm.isPausedForLevelIntro) {
+        bgm.play();
+      }
+    }
+  });
+}
 
 // Automatically sync BGM mode with Bazaar, Boss Chest & Roulette Modals
 (function bindModalBgmTransitions() {

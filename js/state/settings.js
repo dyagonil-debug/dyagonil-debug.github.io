@@ -19,7 +19,7 @@ const userSettings = {
   simplifiedViewEnabled: true, // ON by default: Binding of Isaac-style lore hints & low visual clutter
   uiAutoScale: true,           // ON by default: Automatically scales UI based on viewport width
   uiScalePercent: 115,         // Manual UI scale percentage (75% to 150%) when uiAutoScale is OFF
-  slotCalloutsEnabled: true,
+  slotCalloutsEnabled: false,
   floatingPopsEnabled: true,
   notificationSpeed: 'normal', // 'fast' (2500ms) | 'normal' (4800ms) | 'extended' (7000ms)
   musicEnabled: true,
@@ -102,10 +102,46 @@ function applyUiScaleSetting() {
   }
 }
 
+function syncAudioEngineWithSettings() {
+  if (typeof sfx !== 'undefined' && sfx) {
+    sfx.muted = !userSettings.sfxEnabled;
+    if (sfx.muted && typeof sfx.cancelPendingTimers === 'function') {
+      sfx.cancelPendingTimers();
+    }
+    if (typeof document !== 'undefined') {
+      const iconEl = document.getElementById('mute-icon');
+      if (iconEl) {
+        const allMuted = sfx.muted && !userSettings.musicEnabled;
+        iconEl.setAttribute('data-lucide', allMuted ? 'volume-x' : 'volume-2');
+        if (typeof lucide !== 'undefined' && lucide && typeof lucide.createIcons === 'function') {
+          lucide.createIcons();
+        }
+      }
+    }
+  }
+  if (typeof bgm !== 'undefined' && bgm) {
+    if (!userSettings.musicEnabled) {
+      if (bgm.isPlaying && typeof bgm.stop === 'function') bgm.stop();
+    } else if (
+      bgm.hasStartedAfterDifficulty &&
+      !bgm.isPlaying &&
+      !bgm.isPausedForModal &&
+      !bgm.isPausedForLevelIntro &&
+      !bgm.isPausedForBackground &&
+      typeof bgm.play === 'function'
+    ) {
+      bgm.play();
+    }
+  }
+}
+
 function loadUserSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return;
+    if (!raw) {
+      syncAudioEngineWithSettings();
+      return;
+    }
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return;
 
@@ -138,6 +174,7 @@ function loadUserSettings() {
       }
     }
   } catch (_) {}
+  syncAudioEngineWithSettings();
 }
 
 function saveUserSettings() {
@@ -146,6 +183,7 @@ function saveUserSettings() {
   } catch (_) {}
   applyUiScaleSetting();
   applyGraphicsModeSetting();
+  syncAudioEngineWithSettings();
   if (typeof syncSettingsUI === 'function') {
     syncSettingsUI();
   }
@@ -178,6 +216,7 @@ if (typeof window !== 'undefined') {
     computeAutoUiScalePercent,
     getEffectiveUiScalePercent,
     applyUiScaleSetting,
+    syncAudioEngineWithSettings,
     loadUserSettings,
     saveUserSettings,
     getConfiguredHoldDuration

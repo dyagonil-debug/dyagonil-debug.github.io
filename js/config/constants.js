@@ -36,16 +36,57 @@ function createGrid(rows = ROWS, cols = COLS, fillValue = EMPTY) {
   return Array.from({ length: rows }, () => Array(cols).fill(fillValue));
 }
 
-function isValidFloorIndex(floorIdx) {
-  return Number.isInteger(floorIdx) && floorIdx >= 0 && floorIdx < TOTAL_FLOORS;
+// Ascension 1-10, Floor 16+ Endless Abyss & Loop-Safety Guardrail Constants (v67)
+const MAX_ASCENSION_LEVEL = 10;
+const MAX_CONSECUTIVE_BONUS_TURNS = 2;
+const MAX_CASCADE_DEPTH = 8;
+const MAX_ENDLESS_ROULETTE_SPINS = 3;
+
+const NO_ECHO_CARD_IDS = new Set([
+  'chronos_rewind',
+  'ouroboros_fang',
+  'echo_drop',
+  'twin_eclipse',
+  'croupier_jackpot',
+  'philosopher_stone',
+  'void_singularity',
+  'ophanim_wheel',
+  'ragnarok_anvil',
+  'dead_weight'
+]);
+
+function isCardEchoEligible(cardId) {
+  return !!cardId && !NO_ECHO_CARD_IDS.has(cardId);
 }
 
-function isBossFloorIndex(floorIdx) {
-  // floorIdx is 0-indexed: Floor 3 (idx 2), Floor 6 (idx 5), Floor 9 (idx 8), Floor 12 (idx 11), Floor 15 (idx 14)
-  return isValidFloorIndex(floorIdx) && (floorIdx + 1) % 3 === 0;
+function isEndlessActive(allowEndless = null) {
+  if (allowEndless !== null) return !!allowEndless;
+  return typeof state !== 'undefined' && !!state && !!state.isEndless;
 }
 
-function isPreBossFloorIndex(floorIdx) {
-  // Floor 2 (idx 1), Floor 5 (idx 4), Floor 8 (idx 7), Floor 11 (idx 10), Floor 14 (idx 13) precede each Boss fight
-  return isValidFloorIndex(floorIdx) && (floorIdx + 1) % 3 === 2;
+function isEndlessFloorIndex(floorIdx) {
+  return Number.isInteger(floorIdx) && floorIdx >= TOTAL_FLOORS;
+}
+
+function getEndlessCycleInfo(floorIdx) {
+  if (!isEndlessFloorIndex(floorIdx)) return null;
+  const offset = floorIdx - TOTAL_FLOORS;
+  const cycle = Math.floor(offset / 3) + 1; // Cycle 1 = F16-18, Cycle 2 = F19-21...
+  const slot = offset % 3;                  // 0 = Echo Vanguard, 1 = Deep Fork / Cylinder Elite, 2 = Apex Boss
+  return { cycle, slot, isCylinderElite: slot === 1 && cycle % 2 === 0 };
+}
+
+function isValidFloorIndex(floorIdx, allowEndless = null) {
+  if (!Number.isInteger(floorIdx) || floorIdx < 0) return false;
+  return isEndlessActive(allowEndless) ? true : floorIdx < TOTAL_FLOORS;
+}
+
+function isBossFloorIndex(floorIdx, allowEndless = null) {
+  // floorIdx is 0-indexed: F3(2), F6(5), F9(8), F12(11), F15(14), and Endless F18(17), F21(20)...
+  return isValidFloorIndex(floorIdx, allowEndless) && (floorIdx + 1) % 3 === 0;
+}
+
+function isPreBossFloorIndex(floorIdx, allowEndless = null) {
+  // F2(1), F5(4), F8(7), F11(10), F14(13), and Endless F17(16), F20(19)...
+  return isValidFloorIndex(floorIdx, allowEndless) && (floorIdx + 1) % 3 === 2;
 }

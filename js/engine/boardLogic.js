@@ -4,9 +4,11 @@
 
 function runCardVFXWithCallback(vfxFn, argsWithoutCb, durationMs, onComplete) {
   let completed = false;
+  const sessionEpoch = (typeof state !== 'undefined' && state) ? (state._matchSessionId || 0) : 0;
   const finish = () => {
     if (completed) return;
     completed = true;
+    if (typeof state !== 'undefined' && state && (state._matchSessionId || 0) !== sessionEpoch) return;
     if (typeof onComplete === 'function') onComplete();
   };
 
@@ -25,12 +27,26 @@ function runCardVFXWithCallback(vfxFn, argsWithoutCb, durationMs, onComplete) {
   }
 }
 
+function drawBonusCards(count = 1) {
+  const effHand = typeof getEffectiveHandSize === 'function' ? getEffectiveHandSize() : state.handSize;
+  const neededAllowance = Math.max(0, Math.min(6, state.hand.length + count) - effHand);
+  drawCards(count, neededAllowance);
+}
+
 function finalizeChoreographedCard() {
   if (resolvePostCardWinState()) return;
+  if (aiEngine.isBoardFull(state.board)) {
+    handleDraw();
+    return;
+  }
   state.busy = false;
   updateHUD();
   updateTelemetryBadges();
-  setStatusBanner(true, 'Your Turn • Drag across columns to aim');
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive() && typeof updateDuelStatusBanner === 'function') {
+    updateDuelStatusBanner();
+  } else {
+    setStatusBanner(true, 'Your Turn • Drag across columns to aim');
+  }
 }
 
 function getPlayableColumns(board = state.board) {
@@ -75,7 +91,7 @@ function resolvePostCardWinState() {
     const winState = aiEngine.checkWinState(state.board, PLAYER);
     if (winState) {
       if (winState.winner === PLAYER) {
-        handleFloorVictory(winState.line);
+        handleFloorVictory(winState.line, winState.combo);
         return true;
       }
       if (winState.winner === AI) {
@@ -103,6 +119,13 @@ function resolvePostCardWinState() {
 function onTokenShattered(count = 1) {
   sfx.playShatterCrunch();
   state.shatterCounter += count;
+  if (typeof recordTokenShatterStat === 'function') {
+    recordTokenShatterStat(count);
+  }
+  if (typeof hasRunMutator === 'function' && hasRunMutator('petrified_canopy') && count > 0) {
+    state.gold += count;
+    spawnFloatingPop(`🪨 Petrified Canopy: +$${count} Gold!`, 'text-stone-200', 4400);
+  }
 
   if (state.loadoutId === 'bloodletter' && (state.bloodletterHealCountThisTurn || 0) < 2) {
     const healCap = Math.min(count, 2 - (state.bloodletterHealCountThisTurn || 0));
@@ -114,54 +137,80 @@ function onTokenShattered(count = 1) {
   }
 
   if (state.loadoutId === 'bastion') {
-    state.gold += count;
+    const bastionGold = Math.min(2, Math.max(1, count));
+    state.gold += bastionGold;
     sfx.playCoinDing();
-    spawnFloatingPop(`🛡️ Bedrock Fortitude: +$${count} Gold!`, 'text-sky-300', 4800);
+    spawnFloatingPop(`🛡️ Bedrock Fortitude: +$${bastionGold} Gold!`, 'text-sky-300', 4800);
   }
 
   if (hasGambit('obsidian_cat')) {
-    const bonus = count * 2;
+    const bonus = 2;
     state.gold += bonus;
     sfx.playCatMeowSlash(false);
     pulseGambitBadgeInHUD('obsidian_cat');
     spawnFloatingPop(`🐈‍⬛ Obsidian Cat Gambit: +$${bonus} Gold!`, 'text-amber-300', 5000);
   }
 
-  if (hasGambit('crimson_chalice')) {
-    state.stability += count;
-    state.gold += count;
-    pulseGambitBadgeInHUD('crimson_chalice');
-    spawnFloatingPop(`🍷 Crimson Chalice: +${count} Stab & +$${count}!`, 'text-rose-300', 5000);
+  if (hasGambit('blast_goggles') && !state.blastGogglesUsedThisTurn) {
+    state.blastGogglesUsedThisTurn = true;
+    state.mana = Math.min(state.maxMana + 2, state.mana + 1);
+    state.stability += 1;
+    pulseGambitBadgeInHUD('blast_goggles');
+    spawnFloatingPop('🥽 Sapper Goggles: +1 Mana & +1 Stab!', 'text-sky-300', 4800);
   }
 
-  if (hasGambit('jalapeno_overdrive') && state.shatterCounter >= 2) {
-    state.shatterCounter -= 2;
+  if (hasGambit('crimson_chalice')) {
+    const remStabCap = Math.max(0, 2 - (state.crimsonChaliceHealThisTurn || 0));
+    const stabGain = Math.min(count, remStabCap);
+    const goldGain = Math.min(2, Math.max(1, count));
+    state.crimsonChaliceHealThisTurn = (state.crimsonChaliceHealThisTurn || 0) + stabGain;
+    state.stability += stabGain;
+    state.gold += goldGain;
+    pulseGambitBadgeInHUD('crimson_chalice');
+    spawnFloatingPop(
+      stabGain > 0
+        ? `🍷 Crimson Chalice: +${stabGain} Stab & +$${goldGain}!`
+        : `🍷 Crimson Chalice: +$${goldGain} Gold! (Stab Cap)`,
+      'text-rose-300',
+      5000
+    );
+  }
+
+  while (hasGambit('jalapeno_overdrive') && state.shatterCounter >= 2) {
     const aiCells = [];
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         if (state.board[r][c] === AI) aiCells.push([r, c]);
       }
     }
-    if (aiCells.length > 0) {
-      const [tr, tc] = aiCells[Math.floor(Math.random() * aiCells.length)];
-      state.board[tr][tc] = PLAYER;
-      rebuildBoardMeshes();
-      sfx.playHibachiSizzle();
-      pulseGambitBadgeInHUD('jalapeno_overdrive');
-      spawn3DShockwaveRing(tr, tc, 0xf43f5e, 2.5, 500);
-      spawn3DParticleBurst(tr, tc, 0xf97316, 18, 0.13, 520, 'cone');
-      showToast(
-        '🔥 Jalapeño Overdrive Synergy: Shattered 2 tokens & converted an AI token to your color!',
-        '🌶️',
-        5500,
-        'border-rose-400/70 text-rose-100'
-      );
-    }
+    if (aiCells.length === 0) break;
+    state.shatterCounter -= 2;
+    const [tr, tc] = aiCells[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * aiCells.length)];
+    state.board[tr][tc] = PLAYER;
+    rebuildBoardMeshes([tc]);
+    sfx.playHibachiSizzle();
+    pulseGambitBadgeInHUD('jalapeno_overdrive');
+    spawn3DShockwaveRing(tr, tc, 0xf43f5e, 2.5, 500);
+    spawn3DParticleBurst(tr, tc, 0xf97316, 18, 0.13, 520, 'cone');
+    showToast(
+      '🔥 Jalapeño Overdrive Synergy: Shattered 2 tokens & converted an AI token to your color!',
+      '🌶️',
+      5500,
+      'border-rose-400/70 text-rose-100'
+    );
   }
   updateHUD();
 }
 
 function startFloorMatch(showIntroScreen = true) {
+  const isRetryingNow = !!state._isRetryingFloor;
+  state._isRetryingFloor = false;
+  state.bazaarRerollCountThisFloor = 0;
+  if (typeof reseedForStage === 'function') {
+    const varyOnRetry = isRetryingNow && state.runMode === 'standard';
+    const retrySuffix = varyOnRetry ? `:retry:${(state._floorRetrySeq = (state._floorRetrySeq || 0) + 1)}` : '';
+    reseedForStage(`floor:${state.floorIdx}${retrySuffix}`);
+  }
   if (!Array.isArray(state.shuffledBossPool) || state.shuffledBossPool.length < 5) {
     const easyPick = shuffle(BOSS_POOLS_BY_ACT.EASY)[0];
     const mediumPick = shuffle(BOSS_POOLS_BY_ACT.MEDIUM)[0];
@@ -210,6 +259,13 @@ function startFloorMatch(showIntroScreen = true) {
   state.boardMask = topo.mask;
   const mods = state.nextFloorModifiers;
 
+  state._matchSessionId = (state._matchSessionId || 0) + 1;
+  if (typeof document !== 'undefined') {
+    document.getElementById('gameover-modal')?.classList.add('hidden');
+  }
+  if (typeof clearActive3DVFX === 'function') {
+    clearActive3DVFX();
+  }
   clearThreeGroup(tokensGroup);
 
   state.board = Array.from({ length: ROWS }, (_, r) =>
@@ -223,24 +279,50 @@ function startFloorMatch(showIntroScreen = true) {
   state.bossHp = state.bossMaxHp;
   state.turn = PLAYER;
   state.turnNumber = 1;
-  const canaryStabBonus = hasGambit('lucky_rabbit_paw') ? 2 : 0;
+  const canaryStabBonus =
+    (hasGambit('lucky_rabbit_paw') ? 2 : 0) +
+    (hasGambit('miner_helmet') ? 1 : 0) +
+    (hasGambit('phoenix_cinder') ? 2 : 0) +
+    ((floorData.isBoss && hasGambit('blood_anvil_crest')) ? 3 : 0);
   state.stability = Math.max(4, floorData.stability + (mods.bonusStability || 0) + canaryStabBonus);
+  if (hasGambit('gilded_pickaxe_head')) {
+    state.gold += 2;
+  }
   state.busy = false;
   state.gameOver = false;
+  state.intermissionStage = 'none';
+  state.runDefeated = false;
+  state.runComplete = false;
   state.previewCol = -1;
   state.selectedCardIdx = null;
   state.selectedReserveIdx = null;
   state.catNineLivesUsed = false;
   state.lastDroppedCols = [];
+  state.lastDescDroppedCols = [];
+  state.chalkBagUsedThisFloor = false;
+  state.auricPickUsedThisFloor = false;
+  state.ouroborosEchoUsedThisFloor = false;
+  state.phoenixCinderUsedThisFloor = false;
+  state.lodestoneRingUsedThisTurn = false;
+  state.blastGogglesUsedThisTurn = false;
   state.cardsCastThisTurn = 0;
   state.bellowsTriggeredThisTurn = false;
   state.firstCol4DropDoneThisFloor = false;
+  state.col4GoldDropsThisFloor = 0;
   state.firstCardCastDoneThisFloor = false;
   state.bloodletterHealCountThisTurn = 0;
-  if (state.loadoutId === 'spelunker' && state.floorIdx % 3 === 0) {
-    state.freeRerollsRemaining = 1;
+  state.crimsonChaliceHealThisTurn = 0;
+  state.daliDiscountUsedThisTurn = false;
+  const mutGremlinTax = (typeof hasRunMutator === 'function' && hasRunMutator('gremlin_syndicate')) ? 0.20 : 0;
+  state.activeGremlinBountyTax = Math.min(0.75, Math.max(0, (mods.gremlinBountyTax || 0) + mutGremlinTax));
+  if (state.floorIdx % 3 === 0) {
+    const spelunkerFree = state.loadoutId === 'spelunker' ? 1 : 0;
+    const synFree = (typeof hasRunMutator === 'function' && hasRunMutator('gremlin_syndicate')) ? 1 : 0;
+    if (spelunkerFree + synFree > 0) {
+      state.freeRerollsRemaining = Math.max(state.freeRerollsRemaining || 0, spelunkerFree + synFree);
+    }
   }
-  state.bossMarkedCol = [2, 3, 4][Math.floor(Math.random() * 3)];
+  state.bossMarkedCol = [2, 3, 4][Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * 3)];
   state.forceBossRetaliationThisTurn = false;
   boardGroup.rotation.set(0, 0, 0);
   boardGroup.position.set(0, 0, 0);
@@ -269,6 +351,9 @@ function startFloorMatch(showIntroScreen = true) {
   document.getElementById('action-inspector').classList.add('hidden');
 
   generateSlotEnchantments();
+  if (typeof applyAscensionFloorStartRules === 'function') {
+    applyAscensionFloorStartRules(floorData);
+  }
 
   // Initialize 4 Parallel Tesseract Boards with 4 distinct procedural topologies if fighting the Act V Final Boss
   const isTesseractBoss = floorData.isBoss && floorData.bossArchetype && floorData.bossArchetype.id === 'sovereign_tesseract';
@@ -323,12 +408,13 @@ function startFloorMatch(showIntroScreen = true) {
 
   const diff = getActiveDifficulty();
   const bastionBonusStone = state.loadoutId === 'bastion' ? 1 : 0;
-  const totalStartStones = (mods.caveInStones || 0) + (diff.preSpawnStones || 0) + bastionBonusStone;
+  const canopyStones = (typeof hasRunMutator === 'function' && hasRunMutator('petrified_canopy')) ? 2 : 0;
+  const totalStartStones = (mods.caveInStones || 0) + (diff.preSpawnStones || 0) + bastionBonusStone + canopyStones;
   if (totalStartStones > 0) {
     for (let i = 0; i < totalStartStones; i++) {
       const validCols = getPlayableColumns();
       if (validCols.length > 0) {
-        const rc = validCols[Math.floor(Math.random() * validCols.length)];
+        const rc = validCols[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * validCols.length)];
         const rr = aiEngine.getAvailableRow(state.board, rc);
         spawnTokenMesh(rr, rc, STONE);
       }
@@ -339,14 +425,25 @@ function startFloorMatch(showIntroScreen = true) {
   }
 
   const bossBonusHeadstart = (floorData.isBoss && state.floorIdx >= 5) ? (diff.bossHeadstartTokens || 0) : 0;
-  const totalHeadstart = (mods.aiHeadstartTokens || 0) + bossBonusHeadstart;
+  const mutBossHeadstart = (floorData.isBoss && typeof hasRunMutator === 'function' && hasRunMutator('prismatic_convergence')) ? 1 : 0;
+  const totalHeadstart = (mods.aiHeadstartTokens || 0) + bossBonusHeadstart + mutBossHeadstart;
   if (totalHeadstart > 0) {
-    const startCols = [2, 4, 3, 1, 5];
+    const safeSpreadOrder = [1, 5, 3, 0, 6, 2, 4];
     let dropped = 0;
-    for (const sc of startCols) {
-      if (dropped >= totalHeadstart) break;
-      const rr = aiEngine.getAvailableRow(state.board, sc);
-      if (rr !== -1) {
+    for (let pass = 0; pass < 2 && dropped < totalHeadstart; pass++) {
+      for (const sc of safeSpreadOrder) {
+        if (dropped >= totalHeadstart || sc >= COLS) break;
+        const rr = aiEngine.getAvailableRow(state.board, sc);
+        if (rr === -1) continue;
+        state.board[rr][sc] = AI;
+        const createsPreWin = !!aiEngine.findWinningLine(state.board, AI);
+        const createsOpenRow0Triplet =
+          rr === 0 &&
+          ((sc >= 2 && state.board[0][sc - 1] === AI && state.board[0][sc - 2] === AI) ||
+           (sc >= 1 && sc + 1 < COLS && state.board[0][sc - 1] === AI && state.board[0][sc + 1] === AI) ||
+           (sc + 2 < COLS && state.board[0][sc + 1] === AI && state.board[0][sc + 2] === AI));
+        state.board[rr][sc] = EMPTY;
+        if (createsPreWin || (pass === 0 && createsOpenRow0Triplet)) continue;
         spawnTokenMesh(rr, sc, AI);
         dropped++;
       }
@@ -361,13 +458,11 @@ function startFloorMatch(showIntroScreen = true) {
   state.drawPile = shuffle(state.masterDeck.slice());
   state.discardPile = [];
   state.hand = [];
-  const openingDrawCount = state.handSize + (hasGambit('jeweler_loupe') ? 1 : 0);
-  const savedHandSize = state.handSize;
-  if (hasGambit('jeweler_loupe')) {
-    state.handSize = Math.min(5, state.handSize + 1);
-  }
-  drawCards(openingDrawCount);
-  state.handSize = savedHandSize;
+  const extraOpeningDraws =
+    (hasGambit('jeweler_loupe') ? 1 : 0) +
+    (hasGambit('crown_of_magnificence') ? 1 : 0);
+  const effHand = typeof getEffectiveHandSize === 'function' ? getEffectiveHandSize() : state.handSize;
+  drawCards(effHand + extraOpeningDraws, extraOpeningDraws);
 
   state.shroomDropCounter = 0;
   state.dynamoDropCounter = 0;
@@ -377,10 +472,16 @@ function startFloorMatch(showIntroScreen = true) {
       (hasGambit('jalapeno_overdrive') ? 1 : 0) +
       (hasGambit('sacred_heart_prism') ? 1 : 0) +
       (hasGambit('alkahest_vial') ? 1 : 0) +
+      (hasGambit('ouroboros_signet') ? 1 : 0) +
+      (hasGambit('crown_of_magnificence') ? 1 : 0) +
       (mods.bonusMana || 0)
   );
 
+  const latchedGremlinTax = state.activeGremlinBountyTax || 0;
   state.nextFloorModifiers = createDefaultFloorModifiers();
+  if (latchedGremlinTax > 0) {
+    showToast(`👺 Gremlin Bounty Lien Active: -${Math.round(latchedGremlinTax * 100)}% clear bounty on this floor!`, '👺');
+  }
 
   updateHUD();
   updateTelemetryBadges();
@@ -432,7 +533,7 @@ function triggerSlotEnchantment(r, c, actor) {
     }
   } else if (eType === ENCHANT_TYPES.SPICE) {
     if (actor === PLAYER) {
-      state.mana += 1;
+      state.mana = Math.min(state.maxMana + 2, state.mana + 1);
       let charredMsg = 'Restored +1 Mana Crystal!';
       const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
       for (const [dr, dc] of dirs) {
@@ -457,6 +558,13 @@ function triggerSlotEnchantment(r, c, actor) {
     if (actor === AI) {
       state.board[r][c] = STONE;
       rebuildBoardMeshes();
+      if (hasGambit('spider_brooch')) {
+        state.gold += 3;
+        drawBonusCards(1);
+        sfx.playCoinDing();
+        pulseGambitBadgeInHUD('spider_brooch');
+        spawnFloatingPop('🕷️ Brood Brooch: +$3 Gold & +1 Card!', 'text-purple-300', 5000);
+      }
       spawnSlotBonusCallout(
         r, c, '🕸️', 'Spider Web Trap Sprung!',
         `AI token in Col ${colNum} was petrified into neutral stone!`,
@@ -475,6 +583,12 @@ function triggerSlotEnchantment(r, c, actor) {
     }
   } else if (eType === ENCHANT_TYPES.AMPLIFIER) {
     state.board[r][c] = WILD;
+    if (hasGambit('void_prism_monocle')) {
+      state.mana = Math.min(state.maxMana + 2, state.mana + 1);
+      state.gold += 2;
+      pulseGambitBadgeInHUD('void_prism_monocle');
+      spawnFloatingPop('🔮 Singularity Lens: +1M & +$2!', 'text-purple-200', 4800);
+    }
     if (actor === PLAYER) {
       state.gold += 2;
       sfx.playCoinDing();
@@ -495,7 +609,15 @@ function triggerSlotEnchantment(r, c, actor) {
     }
     rebuildBoardMeshes();
   } else if (eType === ENCHANT_TYPES.CURSED_SPORE && actor === PLAYER) {
-    if (state.mana > 0) {
+    if (hasGambit('spore_filter')) {
+      state.gold += 3;
+      state.stability += 1;
+      sfx.playCoinDing();
+      pulseGambitBadgeInHUD('spore_filter');
+      spawn3DShockwaveRing(r, c, 0x4ade80, 2.3, 460);
+      spawnFloatingPop('😷 Spore Respirator: Purged for +$3 & +1 Stab!', 'text-lime-200', 5000);
+      showToast('😷 Charcoal Spore Respirator neutralized the Cursed Spore into +$3 Gold & +1 Stability!', '😷', 5000);
+    } else if (state.mana > 0) {
       state.mana = Math.max(0, state.mana - 1);
       spawnFloatingPop('🍄 Cursed Spore: Drained -1 Mana!', 'text-lime-300', 5200);
       spawnSlotBonusCallout(
@@ -518,14 +640,27 @@ function triggerSlotEnchantment(r, c, actor) {
 
   if (actor === PLAYER && eType !== ENCHANT_TYPES.CURSED_SPORE && hasGambit('sacred_heart_prism')) {
     state.mana = Math.min(state.maxMana + 2, state.mana + 1);
-    drawCards(1);
+    drawBonusCards(1);
     sfx.playSacredHeartChoir();
     pulseGambitBadgeInHUD('sacred_heart_prism');
     spawn3DShockwaveRing(r, c, 0xf43f5e, 2.7, 520);
     spawn3DParticleBurst(r, c, 0xfde047, 16, 0.12, 540, 'octa');
     spawnFloatingPop('❤️‍🔥 Sacred Heart: +1 Mana & +1 Card!', 'text-amber-200', 5200);
   }
-  updateHUD();
+  if (typeof hasEndlessAffix === 'function' && hasEndlessAffix('null_seam') && !aiEngine.findWinningLine(state.board, PLAYER)) {
+    const prevVal = state.board[r][c];
+    state.board[r][c] = VOID_CELL;
+    if (typeof countRemainingWinningLines === 'function' && countRemainingWinningLines(state.board, !!state.isCylinderPhase) >= 4) {
+      state.boardMask[r][c] = false;
+      applyColumnGravity(c);
+      rebuild3DBoardGeometry(state.boardMask);
+      rebuildBoardMeshes([c]);
+      showToast(`🕳️ Null Seam collapsed triggered slot (R${r + 1}, C${c + 1}) into Void!`, '🕳️', 4000);
+    } else {
+      state.board[r][c] = prevVal;
+    }
+  }
+  rebuildEnchantmentRings();
 }
 
 function applyColumnGravity(col) {
@@ -681,11 +816,12 @@ function checkPlayerDropGambits(col) {
     );
   }
 
-  if (state.loadoutId === 'spelunker' && col === 3 && !state.firstCol4DropDoneThisFloor) {
-    state.firstCol4DropDoneThisFloor = true;
+  if (state.loadoutId === 'spelunker' && col === 3 && (state.col4GoldDropsThisFloor || 0) < 2) {
+    state.col4GoldDropsThisFloor = (state.col4GoldDropsThisFloor || 0) + 1;
+    state.firstCol4DropDoneThisFloor = state.col4GoldDropsThisFloor >= 2;
     state.gold += 1;
     sfx.playCoinDing();
-    spawnFloatingPop("⛏️ Explorer's Equilibrium: +$1 Gold!", 'text-amber-300', 4600);
+    spawnFloatingPop(`⛏️ Explorer's Equilibrium (${state.col4GoldDropsThisFloor}/2): +$1 Gold!`, 'text-amber-300', 4600);
   }
 
   if (hasGambit('plumb_bob') && col === 3) {
@@ -698,12 +834,56 @@ function checkPlayerDropGambits(col) {
     showToast("🧭 Geomancer's Brass Plumb (Center Col 4): Awarded +$1 Gold & +1 Seismic Stability!", '🧭', 4800);
   }
 
+  if (hasGambit('lodestone_ring') && (col === 1 || col === COLS - 2)) {
+    state.gold += 1;
+    state.stability += 1;
+    sfx.playCoinDing();
+    pulseGambitBadgeInHUD('lodestone_ring');
+    spawn3DShockwaveRing(landedR, col, 0x38bdf8, 2.15, 430);
+    spawnFloatingPop('💍 Lodestone Signet: +$1 Gold & +1 Stab!', 'text-sky-200', 4800);
+  }
+
+  if (hasGambit('gilded_pickaxe_head') && !state.auricPickUsedThisFloor && landedR === aiEngine.getBottomOccupiedRow(state.board, col)) {
+    let otherTokensInCol = 0;
+    for (let rr = 0; rr < ROWS; rr++) {
+      if (rr !== landedR && state.board[rr][col] !== EMPTY && state.board[rr][col] !== VOID_CELL) otherTokensInCol++;
+    }
+    if (otherTokensInCol === 0) {
+      state.auricPickUsedThisFloor = true;
+      state.gold += 2;
+      if (landedR + 1 < ROWS && state.board[landedR + 1][col] === EMPTY && state.enchantGrid && state.enchantGrid[landedR + 1]) {
+        state.enchantGrid[landedR + 1][col] = ENCHANT_TYPES.GILDED;
+        rebuildEnchantmentRings();
+      }
+      sfx.playCoinDing();
+      pulseGambitBadgeInHUD('gilded_pickaxe_head');
+      spawnFloatingPop('⛏️ Auric Pick-Head: Gilded Above & +$2!', 'text-amber-300', 5000);
+    }
+  }
+
+  if (!Array.isArray(state.lastDescDroppedCols)) state.lastDescDroppedCols = [];
+  state.lastDescDroppedCols.push(col);
+  if (state.lastDescDroppedCols.length > 3) state.lastDescDroppedCols.shift();
+  if (hasGambit('brass_sextant') && state.lastDescDroppedCols.length === 3) {
+    const [da, db, dc] = state.lastDescDroppedCols;
+    if (da > db && db > dc) {
+      state.mana = Math.min(state.maxMana + 2, state.mana + 1);
+      state.gold += 2;
+      state.lastDescDroppedCols = [];
+      sfx.playCoasterWhoosh();
+      pulseGambitBadgeInHUD('brass_sextant');
+      if (typeof playSextantDescentVFX === 'function') playSextantDescentVFX([da, db, dc]);
+      spawnFloatingPop('📐 Brass Sextant: +1 Mana & +$2 Gold!', 'text-amber-200', 5200);
+      showToast(`📐 Subterranean Brass Sextant (Cols ${da + 1}→${db + 1}→${dc + 1}): Awarded +1 Mana & +$2 Gold!`, '📐', 5200);
+    }
+  }
+
   state.lastDroppedCols.push(col);
   if (state.lastDroppedCols.length > 3) state.lastDroppedCols.shift();
   if (hasGambit('coaster_apex') && state.lastDroppedCols.length === 3) {
     const [a, b, c] = state.lastDroppedCols;
     if (a < b && b < c) {
-      state.mana += 1;
+      state.mana = Math.min(state.maxMana + 2, state.mana + 1);
       state.gold += 2;
       state.lastDroppedCols = [];
       sfx.playCoasterWhoosh();
@@ -721,12 +901,16 @@ function checkPlayerDropGambits(col) {
   }
 }
 
-function commitColumnAction(col) {
+function commitColumnAction(col, isRemoteDuelAction = false) {
   if (state.busy || state.gameOver || state.turn !== PLAYER || col < 0 || col >= COLS) return;
+  if (!isRemoteDuelAction && typeof isDuelInputLockedForLocalPeer === 'function' && isDuelInputLockedForLocalPeer()) {
+    showToast('📡 Waiting for opponent move!', '⏳', 1800);
+    return;
+  }
 
   if (state.selectedCardIdx !== null) {
     state.lastActionWasDrop = false;
-    castCardOnColumn(state.selectedCardIdx, col);
+    castCardOnColumn(state.selectedCardIdx, col, isRemoteDuelAction);
     return;
   }
 
@@ -752,6 +936,9 @@ function commitColumnAction(col) {
         return;
       }
     }
+    if (!isRemoteDuelAction && typeof broadcastDuelGameplayActionIfNeeded === 'function') {
+      broadcastDuelGameplayActionIfNeeded(col);
+    }
     sfx.playWoodClack(true);
     state.reservePouch.splice(state.selectedReserveIdx, 1);
     clearActionSelection();
@@ -763,11 +950,22 @@ function commitColumnAction(col) {
     checkPlayerDropGambits(col);
     updateHUD();
 
+    const resEpoch = state._matchSessionId || 0;
     const finishReserveTurn = () => {
-      const winLine = aiEngine.findWinningLine(state.board, PLAYER);
-      if (winLine) {
-        handleFloorVictory(winLine);
-        return;
+      if ((state._matchSessionId || 0) !== resEpoch || state.gameOver) return;
+      if (typeof aiEngine.checkWinState === 'function') {
+        const winState = aiEngine.checkWinState(state.board, PLAYER);
+        if (winState) {
+          if (winState.winner === PLAYER) handleFloorVictory(winState.line, winState.combo);
+          else handleFloorDefeat(winState.line);
+          return;
+        }
+      } else {
+        const winLine = aiEngine.findWinningLine(state.board, PLAYER);
+        if (winLine) {
+          handleFloorVictory(winLine);
+          return;
+        }
       }
       if (aiEngine.isBoardFull(state.board)) {
         handleDraw();
@@ -783,16 +981,28 @@ function commitColumnAction(col) {
     return;
   }
 
+  if (!isRemoteDuelAction && typeof broadcastDuelGameplayActionIfNeeded === 'function') {
+    broadcastDuelGameplayActionIfNeeded(col);
+  }
   sfx.playWoodClack(true);
   spawnTokenMesh(r, col, PLAYER);
   triggerSlotEnchantment(r, col, PLAYER);
   checkPlayerDropGambits(col);
   updateColumnPreviewVisual(-1);
 
-  const winLine = aiEngine.findWinningLine(state.board, PLAYER);
-  if (winLine) {
-    handleFloorVictory(winLine);
-    return;
+  if (typeof aiEngine.checkWinState === 'function') {
+    const winState = aiEngine.checkWinState(state.board, PLAYER);
+    if (winState) {
+      if (winState.winner === PLAYER) handleFloorVictory(winState.line, winState.combo);
+      else handleFloorDefeat(winState.line);
+      return;
+    }
+  } else {
+    const winLine = aiEngine.findWinningLine(state.board, PLAYER);
+    if (winLine) {
+      handleFloorVictory(winLine);
+      return;
+    }
   }
   if (aiEngine.isBoardFull(state.board)) {
     handleDraw();
@@ -805,10 +1015,30 @@ function commitColumnAction(col) {
 // ============================================================================
 // RESERVE TOKEN DEPLOYMENT HANDLERS (11 Total across Tiers 1–5)
 // ============================================================================
+function triggerPlayerReserveEnchantmentSafe(r, c) {
+  if (!state.enchantGrid || !state.enchantGrid[r]) return;
+  const eType = state.enchantGrid[r][c];
+  if (eType === ENCHANT_TYPES.NONE) return;
+  if (
+    eType === ENCHANT_TYPES.CURSED_SPORE &&
+    state.mana <= 0 &&
+    !hasGambit('spore_filter') &&
+    aiEngine.findWinningLine(state.board, PLAYER)
+  ) {
+    return;
+  }
+  triggerSlotEnchantment(r, c, PLAYER);
+}
+
 const RESERVE_EFFECT_HANDLERS = {
   fools_penny(r, col, repeat) {
-    const winThreshold = state.loadoutId === 'croupier' ? 0.80 : 0.65;
-    const luckyRoll = Math.random() < winThreshold;
+    const smugglerBoost = hasGambit('smuggler_dice') ? 0.15 : 0;
+    const winThreshold = Math.min(0.92, (state.loadoutId === 'croupier' ? 0.80 : 0.65) + smugglerBoost);
+    const luckyRoll = (typeof gameRandom === 'function' ? gameRandom() : Math.random()) < winThreshold;
+    if (hasGambit('smuggler_dice')) {
+      state.gold += 1;
+      pulseGambitBadgeInHUD('smuggler_dice');
+    }
     playFoolsPennyFlipVFX(r, col, luckyRoll);
     if (luckyRoll) {
       spawnTokenMesh(r, col, PLAYER);
@@ -820,9 +1050,7 @@ const RESERVE_EFFECT_HANDLERS = {
       spawn3DShockwaveRing(r, col, 0xfacc15, 2.5, 480);
       spawn3DParticleBurst(r, col, 0xfde047, 16, 0.13, 500, 'octa');
       spawnFloatingPop(`💩 Fool's Penny Jackpot: +$${goldGain} & +${manaGain}M!`, 'text-amber-300', 5000);
-      if (!aiEngine.findWinningLine(state.board, PLAYER)) {
-        triggerSlotEnchantment(r, col, PLAYER);
-      }
+      triggerPlayerReserveEnchantmentSafe(r, col);
       showToast(`🪙 Fool's Counterfeit Penny passed inspection! Minted +$${goldGain} Gold & +${manaGain} Mana!`, '🪙');
     } else {
       spawnTokenMesh(r, col, STONE);
@@ -837,7 +1065,12 @@ const RESERVE_EFFECT_HANDLERS = {
   },
 
   loaded_die(r, col, repeat) {
-    const roll = 1 + Math.floor(Math.random() * 6);
+    const rawRoll = 1 + Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * 6);
+    const roll = Math.min(6, rawRoll + (hasGambit('smuggler_dice') ? 1 : 0));
+    if (hasGambit('smuggler_dice')) {
+      state.gold += 1;
+      pulseGambitBadgeInHUD('smuggler_dice');
+    }
     sfx.playDiceClatter(roll >= 4);
     playLoadedKnucklebonesVFX(col, roll, roll);
     triggerHaptic([20, 25, 35]);
@@ -849,7 +1082,7 @@ const RESERVE_EFFECT_HANDLERS = {
       state.gold += goldGain;
       state.mana = Math.min(state.maxMana + 2, state.mana + manaGain);
       state.stability += stabGain;
-      drawCards(repeat);
+      drawBonusCards(repeat);
       sfx.playCoinDing();
       spawn3DShockwaveRing(r, col, 0xfde047, 2.6, 500);
       spawn3DParticleBurst(r, col, 0xfacc15, 18, 0.13, 500, 'octa');
@@ -859,7 +1092,7 @@ const RESERVE_EFFECT_HANDLERS = {
     } else if (roll >= 4) {
       const goldGain = 3 * repeat;
       state.gold += goldGain;
-      drawCards(repeat);
+      drawBonusCards(repeat);
       spawn3DShockwaveRing(r, col, 0xfacc15, 2.3, 460);
       spawn3DParticleBurst(r, col, 0xfde047, 14, 0.11, 460, 'octa');
       triggerSlotEnchantment(r, col, PLAYER);
@@ -883,6 +1116,7 @@ const RESERVE_EFFECT_HANDLERS = {
     triggerHaptic([45, 30, 65]);
     triggerBoardShake(0.28);
     spawnTokenMesh(r, col, PLAYER);
+    triggerPlayerReserveEnchantmentSafe(r, col);
     let crushedCount = 0;
     for (let i = 0; i < repeat; i++) {
       const topR = aiEngine.getTopOccupiedRow(state.board, col);
@@ -914,11 +1148,8 @@ const RESERVE_EFFECT_HANDLERS = {
       onTokenShattered(crushedCount);
       spawnFloatingPop(`⚓ Anvil Crush: +$${bountyGold} Gold!`, 'text-amber-300', 4800);
     }
-    rebuildBoardMeshes();
-    const landedR = Math.max(0, aiEngine.getTopOccupiedRow(state.board, col));
-    if (!aiEngine.findWinningLine(state.board, PLAYER)) {
-      triggerSlotEnchantment(landedR, col, PLAYER);
-    }
+    rebuildBoardMeshes([col]);
+    triggerSettledColumnEnchantments(col);
     showToast(`⚓ Heavy Anvil crushed ${crushedCount} blocker(s) beneath it for +$${crushedCount * 2} Gold!`, '⚓');
   },
 
@@ -930,11 +1161,15 @@ const RESERVE_EFFECT_HANDLERS = {
     spawn3DShockwaveRing(r, col, 0xa855f7, 2.2, 460);
     let converted = 0;
     for (let rr = r - 1; rr >= 0 && converted < repeat; rr--) {
-      if (state.board[rr][col] === AI || state.board[rr][col] === STONE) {
+      const cell = state.board[rr][col];
+      if (cell === VOID_CELL) continue;
+      if (cell === AI || cell === STONE) {
         state.board[rr][col] = PLAYER;
         spawn3DShockwaveRing(rr, col, 0xfbbf24, 2.0, 440);
         spawn3DParticleBurst(rr, col, 0xc084fc, 14, 0.11, 460, 'cone');
         converted++;
+      } else {
+        break;
       }
     }
     if (converted > 0) {
@@ -952,27 +1187,37 @@ const RESERVE_EFFECT_HANDLERS = {
     triggerHaptic([50, 30, 75]);
     triggerBoardShake(0.32);
     spawnTokenMesh(r, col, PLAYER);
+    // Resolve impact-cell enchantment BEFORE blasting/gravity so an Amplifier/Gilded slot on row r
+    // applies to the landed token rather than spawning a second floating token after gravity shifts!
+    triggerSlotEnchantment(r, col, PLAYER);
     spawn3DShockwaveRing(r, col, 0xf43f5e, 3.1, 520);
     spawn3DParticleBurst(r, col, 0xf97316, 22, 0.16, 560, 'cone');
 
-    let shattered = 0;
     const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+    const blastTargets = [];
     for (const [dr, dc] of dirs) {
       const nr = r + dr;
       const nc = state.isCylinderPhase ? ((col + dc + COLS) % COLS) : (col + dc);
       if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && state.board[nr][nc] === AI) {
-        spawn3DParticleBurst(nr, nc, 0xef4444, 14, 0.13, 460, 'box');
-        state.board[nr][nc] = EMPTY;
-        applyColumnGravity(nc);
-        shattered++;
-        if (shattered >= 2 * repeat) break;
+        blastTargets.push([nr, nc]);
+        if (blastTargets.length >= 2 * repeat) break;
       }
     }
+
+    const shattered = blastTargets.length;
     if (shattered > 0) {
-      rebuildBoardMeshes();
+      const affectedColsSet = new Set([col]);
+      blastTargets.forEach(([nr, nc]) => {
+        spawn3DParticleBurst(nr, nc, 0xef4444, 14, 0.13, 460, 'box');
+        state.board[nr][nc] = EMPTY;
+        affectedColsSet.add(nc);
+      });
+      const affectedCols = Array.from(affectedColsSet);
+      affectedCols.forEach((ac) => applyColumnGravity(ac));
+      rebuildBoardMeshes(affectedCols);
       onTokenShattered(shattered);
+      affectedCols.forEach((ac) => triggerSettledColumnEnchantments(ac));
     }
-    triggerSlotEnchantment(r, col, PLAYER);
     showToast(`🌶️ Jalapeño Bomb exploded & shattered ${shattered} AI token(s)!`, '💥');
   },
 
@@ -981,12 +1226,13 @@ const RESERVE_EFFECT_HANDLERS = {
     playGuanoPoulticeVFX(col, r);
     triggerHaptic([30, 25, 45]);
     spawnTokenMesh(r, col, PLAYER);
+    triggerPlayerReserveEnchantmentSafe(r, col);
     const stabGain = 2 * repeat;
     state.stability += stabGain;
 
     let dissolvedStones = 0;
     for (let rr = 0; rr < ROWS; rr++) {
-      if (state.board[rr][col] === STONE) {
+      if (rr !== r && state.board[rr][col] === STONE) {
         spawn3DParticleBurst(rr, col, 0xa3e635, 12, 0.12, 460, 'octa');
         state.board[rr][col] = EMPTY;
         dissolvedStones++;
@@ -998,10 +1244,9 @@ const RESERVE_EFFECT_HANDLERS = {
       applyColumnGravity(col);
       rebuildBoardMeshes([col]);
       onTokenShattered(dissolvedStones);
+      triggerSettledColumnEnchantments(col);
     }
-    const landedR = Math.max(0, aiEngine.getTopOccupiedRow(state.board, col));
     spawn3DColumnBeam(col, 0xa3e635, 0.38, 460, false);
-    triggerSlotEnchantment(landedR, col, PLAYER);
     showToast(`🐌 Corrosive Brine Slug dissolved ${dissolvedStones} Stone(s) for +$${goldGain} Gold & +${stabGain} Stability!`, '🐌');
   },
 
@@ -1018,11 +1263,16 @@ const RESERVE_EFFECT_HANDLERS = {
       if (nc >= 0 && nc < COLS) {
         const ar = aiEngine.getAvailableRow(state.board, nc);
         if (ar !== -1 && state.enchantGrid) {
-          for (let step = 0; step < repeat; step++) {
-            const targetR = ar + step;
-            if (targetR < ROWS && state.board[targetR][nc] === EMPTY && state.enchantGrid[targetR]) {
+          let spawnedInCol = 0;
+          for (let targetR = ar; targetR < ROWS && spawnedInCol < repeat; targetR++) {
+            if (
+              state.board[targetR][nc] === EMPTY &&
+              state.enchantGrid[targetR] &&
+              state.enchantGrid[targetR][nc] === ENCHANT_TYPES.NONE
+            ) {
               state.enchantGrid[targetR][nc] = ENCHANT_TYPES.WEB;
               spawn3DShockwaveRing(targetR, nc, 0xa855f7, 2.1, 440);
+              spawnedInCol++;
               webbedCols++;
             }
           }
@@ -1041,6 +1291,7 @@ const RESERVE_EFFECT_HANDLERS = {
     triggerHaptic([50, 30, 75]);
     triggerBoardShake(0.32);
     spawnTokenMesh(r, col, PLAYER);
+    triggerPlayerReserveEnchantmentSafe(r, col);
 
     let blasted = 0;
     const maxBlast = 2 * repeat;
@@ -1056,12 +1307,10 @@ const RESERVE_EFFECT_HANDLERS = {
       applyColumnGravity(col);
       rebuildBoardMeshes([col]);
       onTokenShattered(blasted);
+      triggerSettledColumnEnchantments(col);
     }
     const landedR = Math.max(0, aiEngine.getTopOccupiedRow(state.board, col));
     spawn3DShockwaveRing(landedR, col, 0xf97316, 2.6, 480);
-    if (!aiEngine.findWinningLine(state.board, PLAYER)) {
-      triggerSlotEnchantment(landedR, col, PLAYER);
-    }
     showToast(`🧨 Dwarven Nitro Cask blasted ${blasted} blocker(s) below for +$${blasted * 2} Gold!`, '🧨');
   },
 
@@ -1075,10 +1324,14 @@ const RESERVE_EFFECT_HANDLERS = {
 
     let converted = 0;
     for (let rr = r - 1; rr >= 0 && converted < repeat; rr--) {
-      if (state.board[rr][col] === AI || state.board[rr][col] === STONE) {
+      const cell = state.board[rr][col];
+      if (cell === VOID_CELL) continue;
+      if (cell === AI || cell === STONE) {
         state.board[rr][col] = PLAYER;
         spawn3DShockwaveRing(rr, col, 0x38bdf8, 2.2, 450);
         converted++;
+      } else {
+        break;
       }
     }
     if (converted > 0) rebuildBoardMeshes([col]);
@@ -1098,7 +1351,7 @@ const RESERVE_EFFECT_HANDLERS = {
     spawn3DParticleBurst(r, col, 0xfacc15, 22, 0.15, 560, 'octa');
 
     let converted = 0;
-    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
     for (const [dr, dc] of dirs) {
       const nr = r + dr;
       const nc = state.isCylinderPhase ? ((col + dc + COLS) % COLS) : (col + dc);
@@ -1114,19 +1367,20 @@ const RESERVE_EFFECT_HANDLERS = {
     }
     let gildedCount = 0;
     for (let upR = r + 1; upR < ROWS && gildedCount < repeat; upR++) {
-      if (state.board[upR][col] !== VOID_CELL) {
-        if (state.board[upR][col] === EMPTY) {
-          state.enchantGrid[upR][col] = ENCHANT_TYPES.GILDED;
-          spawn3DShockwaveRing(upR, col, 0xfacc15, 1.9, 440);
-          gildedCount++;
-        }
+      if (
+        state.board[upR][col] === EMPTY &&
+        state.enchantGrid &&
+        state.enchantGrid[upR] &&
+        state.enchantGrid[upR][col] === ENCHANT_TYPES.NONE
+      ) {
+        state.enchantGrid[upR][col] = ENCHANT_TYPES.GILDED;
+        spawn3DShockwaveRing(upR, col, 0xfacc15, 1.9, 440);
+        gildedCount++;
       }
     }
     if (gildedCount > 0) rebuildEnchantmentRings();
     rebuildBoardMeshes();
-    if (!aiEngine.findWinningLine(state.board, PLAYER)) {
-      triggerSlotEnchantment(r, col, PLAYER);
-    }
+    triggerPlayerReserveEnchantmentSafe(r, col);
     showToast(`👁️‍🗨️ Golden Midas Eye deployed your token, transmuted ${converted} adjacent piece(s), & gilded ${gildedCount} slot(s) in Col ${col + 1}!`, '👁️‍🗨️');
   },
 
@@ -1137,7 +1391,7 @@ const RESERVE_EFFECT_HANDLERS = {
     spawnTokenMesh(r, col, PLAYER);
     state.mana = Math.min(state.maxMana + 3, state.mana + repeat);
     state.stability += 3 * repeat;
-    drawCards(repeat);
+    drawBonusCards(repeat);
     let enchantedAbove = 0;
     for (let upR = r + 1; upR < ROWS && enchantedAbove < repeat; upR++) {
       if (state.board[upR][col] !== VOID_CELL && state.board[upR][col] === EMPTY && state.enchantGrid && state.enchantGrid[upR]) {
@@ -1156,13 +1410,32 @@ const RESERVE_EFFECT_HANDLERS = {
 };
 
 function executeReserveTokenDrop(r, col, rType) {
-  const repeat = hasGambit('echo_bell') ? 2 : 1;
-  if (hasGambit('echo_bell')) {
-    state.gold += 1;
+  if (hasGambit('chalk_pouch') && !state.chalkBagUsedThisFloor) {
+    state.chalkBagUsedThisFloor = true;
+    state.mana = Math.min(state.maxMana + 2, state.mana + 1);
+    state.gold += 2;
+    sfx.playCoinDing();
+    pulseGambitBadgeInHUD('chalk_pouch');
+    spawnFloatingPop('👝 Rosin Chalk Bag: +1 Mana & +$2!', 'text-amber-200', 4800);
+  }
+  const tokEntry = (typeof RESERVE_CATALOG !== 'undefined' && rType) ? RESERVE_CATALOG[rType] : null;
+  const tokTier = (tokEntry && typeof tokEntry.tier === 'number') ? tokEntry.tier : 1;
+  const hasBell = hasGambit('echo_bell');
+  const isApexReserve = tokTier >= 4;
+  const repeat = (hasBell && !isApexReserve) ? 2 : 1;
+
+  if (hasBell) {
     sfx.playEchoBellToll();
     pulseGambitBadgeInHUD('echo_bell');
     spawn3DShockwaveRing(r, col, 0xfde047, 2.8, 520);
-    spawnFloatingPop('🔔 Echo Bell Resonance: 2x Effect & +$1!', 'text-amber-200', 5000);
+    if (isApexReserve) {
+      state.gold += 2;
+      state.stability += 1;
+      spawnFloatingPop('🔔 Echo Bell Overcharge: +$2 & +1 Stab!', 'text-amber-200', 5000);
+    } else {
+      state.gold += 1;
+      spawnFloatingPop('🔔 Echo Bell Resonance: 2x Effect & +$1!', 'text-amber-200', 5000);
+    }
   }
 
   const handler = RESERVE_EFFECT_HANDLERS[rType];
@@ -1247,9 +1520,11 @@ function triggerSinkholeTrapdoor(handIdx, effCost) {
   });
   const affectedCols = Array.from(affectedColsSet);
 
+  const trapEpoch = state._matchSessionId || 0;
   playSinkholeFallingTokensVFX(selectedTargets);
 
   setTimeout(() => {
+    if ((state._matchSessionId || 0) !== trapEpoch) return;
     selectedTargets.forEach(({ r, c }) => {
       state.board[r][c] = EMPTY;
     });
@@ -1262,13 +1537,18 @@ function triggerSinkholeTrapdoor(handIdx, effCost) {
   }, 280);
 
   setTimeout(() => {
+    if ((state._matchSessionId || 0) !== trapEpoch) return;
     triggerSettledBoardEnchantments();
     if (resolvePostCardWinState()) return;
 
     state.busy = false;
     updateHUD();
     updateTelemetryBadges();
-    setStatusBanner(true, 'Columns Shifted! Your Turn • Drag across columns to aim');
+    if (typeof isDuelModeActive === 'function' && isDuelModeActive() && typeof updateDuelStatusBanner === 'function') {
+      updateDuelStatusBanner();
+    } else {
+      setStatusBanner(true, 'Columns Shifted! Your Turn • Drag across columns to aim');
+    }
   }, 900);
 }
 
@@ -1288,8 +1568,14 @@ function triggerAbyssalBoardFlip(handIdx, effCost) {
   const BOARD_CENTER_Y = START_Y + ((ROWS - 1) * CELL_SPACING) / 2;
   const flipDuration = 560;
   const startTime = performance.now();
+  const flipEpoch = state._matchSessionId || 0;
 
   function stepBoardFlip(now) {
+    if ((state._matchSessionId || 0) !== flipEpoch) {
+      boardGroup.rotation.set(0, state.isCylinderPhase ? (state.cylinderAngle || 0) : 0, 0);
+      boardGroup.position.set(0, state.isCylinderPhase ? (state.cylinderDropOffsetY || 0) : 0, 0);
+      return;
+    }
     const rawP = Math.min(1, (now - startTime) / flipDuration);
     const ease = rawP < 0.5
       ? 4 * rawP * rawP * rawP
@@ -1306,8 +1592,8 @@ function triggerAbyssalBoardFlip(handIdx, effCost) {
       return;
     }
 
-    boardGroup.rotation.set(0, 0, 0);
-    boardGroup.position.set(0, 0, 0);
+    boardGroup.rotation.set(0, state.isCylinderPhase ? (state.cylinderAngle || 0) : 0, 0);
+    boardGroup.position.set(0, state.isCylinderPhase ? (state.cylinderDropOffsetY || 0) : 0, 0);
 
     const invertedMask = Array.from({ length: ROWS }, (_, r) =>
       Array.from({ length: COLS }, (_, c) => {
@@ -1384,13 +1670,18 @@ function triggerAbyssalBoardFlip(handIdx, effCost) {
     showToast('🔄 Abyssal Upheaval flipped the board 180° & inverted all columns!', '🔄');
 
     setTimeout(() => {
+      if ((state._matchSessionId || 0) !== flipEpoch) return;
       triggerSettledBoardEnchantments();
       if (resolvePostCardWinState()) return;
 
       state.busy = false;
       updateHUD();
       updateTelemetryBadges();
-      setStatusBanner(true, 'Board Inverted! Your Turn • Drag across columns to aim');
+      if (typeof isDuelModeActive === 'function' && isDuelModeActive() && typeof updateDuelStatusBanner === 'function') {
+        updateDuelStatusBanner();
+      } else {
+        setStatusBanner(true, 'Board Inverted! Your Turn • Drag across columns to aim');
+      }
     }, 420);
   }
 
@@ -1452,12 +1743,16 @@ const CARD_EFFECT_HANDLERS = {
 
   loaded_knucklebones(handIdx, col, effCost) {
     const card = CARD_CATALOG.loaded_knucklebones;
-    const d1 = 1 + Math.floor(Math.random() * 6);
-    const d2 = 1 + Math.floor(Math.random() * 6);
+    const d1 = 1 + Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * 6);
+    const d2 = Math.min(6, (1 + Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * 6)) + (hasGambit('smuggler_dice') ? 1 : 0));
     const total = d1 + d2;
+    if (hasGambit('smuggler_dice')) {
+      state.gold += 1;
+      pulseGambitBadgeInHUD('smuggler_dice');
+    }
     state.busy = true;
     consumeCardAndClearSelection(handIdx, effCost);
-    sfx.playDiceClatter(total >= 7);
+    sfx.playDiceClatter(total >= 8);
     triggerHaptic([20, 25, 35]);
     setStatusBanner(true, `🎲 Rolling Loaded Knucklebones above Col ${col + 1}...`);
 
@@ -1468,9 +1763,9 @@ const CARD_EFFECT_HANDLERS = {
         state.gold += 3;
         triggerSlotEnchantment(availR, col, PLAYER);
         checkPlayerDropGambits(col);
-        spawnFloatingPop(`🎲 Boxcars (${total})! Free Drop & +$3!`, 'text-amber-300', 5000);
+        spawnFloatingPop(`🎲 High Roll (${total})! Free Drop & +$3!`, 'text-amber-300', 5000);
         showToast(`🎲 Loaded Knucklebones rolled ${d1}+${d2}=${total}! Dropped a free Player token in Col ${col + 1} & minted +$3 Gold!`, '🎲');
-      } else if (total >= 7 && availR !== -1) {
+      } else if (total >= 8 && availR !== -1) {
         spawnTokenMesh(availR, col, PLAYER);
         triggerSlotEnchantment(availR, col, PLAYER);
         checkPlayerDropGambits(col);
@@ -1536,9 +1831,9 @@ const CARD_EFFECT_HANDLERS = {
         if (state.board[rr][cc] === AI) aiTargets.push([rr, cc]);
       }
     }
-    const goodRoll = Math.random() < 0.50;
+    const goodRoll = (typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.50;
     const pickedTarget = (goodRoll && aiTargets.length > 0)
-      ? aiTargets[Math.floor(Math.random() * aiTargets.length)]
+      ? aiTargets[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * aiTargets.length)]
       : [Math.max(0, aiEngine.getAvailableRow(state.board, col)), col];
 
     state.busy = true;
@@ -1556,6 +1851,7 @@ const CARD_EFFECT_HANDLERS = {
         rebuildBoardMeshes([tc]);
         state.gold += 2;
         onTokenShattered(1);
+        triggerSettledColumnEnchantments(tc);
         spawnFloatingPop('🪰 Good Flies! Ate AI Token & +$2 Gold!', 'text-amber-300', 5000);
         showToast(`🪰 BZZT! The Cave Flies devoured an AI token in Col ${tc + 1} and coughed up +$2 Gold!`, '🪰');
       } else if (goodRoll) {
@@ -1687,11 +1983,16 @@ const CARD_EFFECT_HANDLERS = {
 
   divining_wishbone(handIdx, col, effCost) {
     const card = CARD_CATALOG.divining_wishbone;
+    const centerCol = Math.floor(COLS / 2);
+    if (col === centerCol) {
+      showToast(`Target a non-center column to compare against Col ${centerCol + 1}!`, '🦴');
+      return true;
+    }
     let targetCount = 0;
     let centerCount = 0;
     for (let r = 0; r < ROWS; r++) {
       if (state.board[r][col] !== EMPTY && state.board[r][col] !== VOID_CELL) targetCount++;
-      if (state.board[r][3] !== EMPTY && state.board[r][3] !== VOID_CELL) centerCount++;
+      if (state.board[r][centerCol] !== EMPTY && state.board[r][centerCol] !== VOID_CELL) centerCount++;
     }
     const matched = targetCount === centerCount;
 
@@ -2325,6 +2626,15 @@ const CARD_EFFECT_HANDLERS = {
       showToast('Both columns are empty!', '⚠️');
       return true;
     }
+    let capA = 0, capB = 0;
+    for (let r = 0; r < ROWS; r++) {
+      if (state.board[r][col] !== VOID_CELL) capA++;
+      if (state.board[r][neighborCol] !== VOID_CELL) capB++;
+    }
+    if (stackA.length > capB || stackB.length > capA) {
+      showToast('Carved cavern ceiling blocks swapping unequal column heights!', '⚠️');
+      return true;
+    }
 
     state.busy = true;
     consumeCardAndClearSelection(handIdx, effCost);
@@ -2441,7 +2751,12 @@ const CARD_EFFECT_HANDLERS = {
 
       let gildedAdded = 0;
       for (let rr = 0; rr < ROWS && gildedAdded < 2; rr++) {
-        if (state.board[rr][col] === EMPTY && state.enchantGrid && state.enchantGrid[rr]) {
+        if (
+          state.board[rr][col] === EMPTY &&
+          state.enchantGrid &&
+          state.enchantGrid[rr] &&
+          state.enchantGrid[rr][col] === ENCHANT_TYPES.NONE
+        ) {
           state.enchantGrid[rr][col] = ENCHANT_TYPES.GILDED;
           gildedAdded++;
         }
@@ -2595,6 +2910,1280 @@ const CARD_EFFECT_HANDLERS = {
     return true;
   },
 
+
+  // ==========================================================================
+  // DOUBLE ARSENAL EXPANSION: 31 NEW ARCANE CARD HANDLERS + DEAD WEIGHT (32 Bespoke VFX)
+  // ==========================================================================
+  chalk_line(handIdx, col, effCost) {
+    const card = CARD_CATALOG.chalk_line;
+    const topR = aiEngine.getTopOccupiedRow(state.board, col);
+    const availR = aiEngine.getAvailableRow(state.board, col);
+    const isEmptyGild = topR === -1 && availR !== -1;
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playPebbleTamp();
+    triggerHaptic(18);
+    setStatusBanner(true, "📏 Snapping Surveyor's Chalk Line...");
+
+    runCardVFXWithCallback(playChalkLineSnapVFX, [col, Math.max(0, availR), isEmptyGild], 720, () => {
+      state.stability += 1;
+      if (isEmptyGild && state.enchantGrid && state.enchantGrid[availR]) {
+        state.enchantGrid[availR][col] = ENCHANT_TYPES.GILDED;
+        rebuildEnchantmentRings();
+        spawnFloatingPop('📏 Chalk Line: Gilded Base & +1 Stab!', 'text-amber-300');
+        showToast(`📏 Surveyor's Chalk Line gilded the base of empty Col ${col + 1} & restored +1 Stability!`, '📏');
+      } else {
+        state.gold += 2;
+        sfx.playCoinDing();
+        spawnFloatingPop('📏 Chalk Line: +$2 Gold & +1 Stab!', 'text-amber-300');
+        showToast(`📏 Surveyor's Chalk Line plumbed Col ${col + 1} for +$2 Gold & +1 Stability!`, '📏');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  miner_canary(handIdx, col, effCost) {
+    const card = CARD_CATALOG.miner_canary;
+    const wasLowStab = state.stability <= 6;
+    const sporeRows = [];
+    for (let r = 0; r < ROWS; r++) {
+      if (state.enchantGrid && state.enchantGrid[r] && state.enchantGrid[r][col] === ENCHANT_TYPES.CURSED_SPORE) {
+        sporeRows.push(r);
+      }
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playOracleLantern();
+    triggerHaptic([15, 25, 20]);
+    setStatusBanner(true, "🐤 Caged Miner's Canary testing cavern air...");
+
+    runCardVFXWithCallback(playMinerCanaryCageVFX, [col, sporeRows], 760, () => {
+      let purgedSpores = 0;
+      for (let r = 0; r < ROWS; r++) {
+        if (state.enchantGrid && state.enchantGrid[r] && state.enchantGrid[r][col] === ENCHANT_TYPES.CURSED_SPORE) {
+          state.enchantGrid[r][col] = ENCHANT_TYPES.NONE;
+          purgedSpores++;
+        }
+      }
+      if (purgedSpores > 0) rebuildEnchantmentRings();
+      state.stability += 2;
+      drawCards(1);
+      const bonusGold = (purgedSpores > 0 || wasLowStab) ? 2 : 0;
+      if (bonusGold > 0) {
+        state.gold += bonusGold;
+        sfx.playCoinDing();
+      }
+      showToast(
+        bonusGold > 0
+          ? `🐤 Miner's Canary cleansed Col ${col + 1}, drew 1 card, & granted +2 Stability +$${bonusGold} Gold!`
+          : `🐤 Miner's Canary drew 1 card & restored +2 Seismic Stability!`,
+        '🐤'
+      );
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  flint_striker(handIdx, col, effCost) {
+    const card = CARD_CATALOG.flint_striker;
+    const topR = aiEngine.getTopOccupiedRow(state.board, col);
+    const hasStone = topR !== -1 && state.board[topR][col] === STONE;
+    const sparkRow = hasStone ? topR : Math.max(0, aiEngine.getAvailableRow(state.board, col));
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playHibachiSizzle();
+    triggerHaptic([25, 20, 35]);
+    setStatusBanner(true, '🔥 Striking Pyrite Flint above column...');
+
+    runCardVFXWithCallback(playFlintStrikerSparkVFX, [col, sparkRow, hasStone], 720, () => {
+      if (hasStone) {
+        state.board[topR][col] = EMPTY;
+        applyColumnGravity(col);
+        rebuildBoardMeshes([col]);
+        state.gold += 3;
+        state.mana = Math.min(state.maxMana + 2, state.mana + 1);
+        onTokenShattered(1);
+        showToast(`🔥 Pyrite Flint Striker cracked Stone in Col ${col + 1} for +$3 Gold & +1 Mana!`, '🔥');
+      } else {
+        const availR = aiEngine.getAvailableRow(state.board, col);
+        state.gold += 1;
+        if (availR !== -1 && state.enchantGrid && state.enchantGrid[availR]) {
+          state.enchantGrid[availR][col] = ENCHANT_TYPES.SPICE;
+          rebuildEnchantmentRings();
+        }
+        showToast(`🔥 Pyrite Flint Striker sparked a Volatile Spice Slot in Col ${col + 1} (+$1 Gold)!`, '🌶️');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  piton_spike(handIdx, col, effCost) {
+    const card = CARD_CATALOG.piton_spike;
+    const availR = aiEngine.getAvailableRow(state.board, col);
+    if (availR === -1) {
+      showToast('Column is already full!', '⚠️');
+      return true;
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playAnvilClang();
+    triggerHaptic([30, 25]);
+    setStatusBanner(true, '🔩 Hammering Iron Climbing Piton...');
+
+    runCardVFXWithCallback(playClimbingPitonHammerVFX, [col, availR], 760, () => {
+      spawnTokenMesh(availR, col, STONE);
+      state.stability += 1;
+      const nextOpen = aiEngine.getAvailableRow(state.board, col);
+      if (nextOpen !== -1 && state.enchantGrid && state.enchantGrid[nextOpen]) {
+        state.enchantGrid[nextOpen][col] = ENCHANT_TYPES.GILDED;
+        rebuildEnchantmentRings();
+      }
+      showToast(`🔩 Iron Climbing Piton anchored a Stone foothold in Col ${col + 1}, gilded above it, & restored +1 Stability!`, '🔩');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  copper_diviner(handIdx, col, effCost) {
+    const card = CARD_CATALOG.copper_diviner;
+    const span = state.isCylinderPhase
+      ? [(col - 1 + COLS) % COLS, col, (col + 1) % COLS]
+      : [col - 1, col, col + 1].filter((c) => c >= 0 && c < COLS);
+    const ringCells = [];
+    let targetHasRing = false;
+    span.forEach((cc) => {
+      for (let r = 0; r < ROWS; r++) {
+        if (state.enchantGrid && state.enchantGrid[r] && state.enchantGrid[r][cc] !== ENCHANT_TYPES.NONE) {
+          ringCells.push([r, cc]);
+          if (cc === col) targetHasRing = true;
+        }
+      }
+    });
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playOracleLantern();
+    triggerHaptic([18, 25]);
+    setStatusBanner(true, '🥢 Sweeping Forked Dowsing Rod across veins...');
+
+    runCardVFXWithCallback(playCopperDowsingRodVFX, [col, span, ringCells], 760, () => {
+      const ringCount = ringCells.length;
+      const payout = Math.min(5, 2 + ringCount);
+      state.gold += payout;
+      if (!targetHasRing) {
+        const availR = aiEngine.getAvailableRow(state.board, col);
+        if (availR !== -1 && state.enchantGrid && state.enchantGrid[availR]) {
+          state.enchantGrid[availR][col] = ENCHANT_TYPES.GILDED;
+          rebuildEnchantmentRings();
+        }
+      }
+      sfx.playCoinDing();
+      showToast(`🥢 Forked Dowsing Rod detected ${ringCount} ring(s) & paid out +$${payout} Gold!`, '🥢');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  bat_whistle(handIdx, col, effCost) {
+    const card = CARD_CATALOG.bat_whistle;
+    let pCount = 0;
+    let aCount = 0;
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (state.board[r][c] === PLAYER) pCount++;
+        else if (state.board[r][c] === AI) aCount++;
+      }
+    }
+    const rallied = aCount >= pCount;
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playCardChime();
+    triggerHaptic([15, 20, 25]);
+    setStatusBanner(true, '🦇 Ultrasonic Bat Whistle echoing across the cavern...');
+
+    runCardVFXWithCallback(playUltrasonicBatWhistleVFX, [rallied], 740, () => {
+      drawCards(1);
+      state.gold += 1;
+      const stabGain = rallied ? 2 : 0;
+      state.stability += stabGain;
+      showToast(
+        stabGain > 0
+          ? '🦇 Ultrasonic Bat Whistle drew 1 card, minted +$1 Gold & rallied +2 Stability!'
+          : '🦇 Ultrasonic Bat Whistle drew 1 card & minted +$1 Gold!',
+        '🦇'
+      );
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  shale_wedge(handIdx, col, effCost) {
+    const card = CARD_CATALOG.shale_wedge;
+    const botR = aiEngine.getBottomOccupiedRow(state.board, col);
+    const botType = botR !== -1 ? state.board[botR][col] : EMPTY;
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playPickaxeClang ? sfx.playPickaxeClang() : sfx.playAnvilClang();
+    triggerHaptic([30, 25, 40]);
+    setStatusBanner(true, '🪨 Driving Split Shale Wedge under column footing...');
+
+    runCardVFXWithCallback(playSplitShaleWedgeVFX, [col, Math.max(0, botR), botType], 760, () => {
+      if (botR !== -1 && (botType === AI || botType === STONE)) {
+        state.board[botR][col] = EMPTY;
+        applyColumnGravity(col);
+        rebuildBoardMeshes([col]);
+        state.gold += 2;
+        onTokenShattered(1);
+        triggerSettledColumnEnchantments(col);
+        showToast(`🪨 Split Shale Wedge knocked out the base blocker of Col ${col + 1} (+$2 Gold)!`, '🪨');
+      } else {
+        state.gold += 2;
+        state.stability += 2;
+        sfx.playCoinDing();
+        showToast(`🪨 Split Shale Wedge shored up Col ${col + 1} for +$2 Gold & +2 Stability!`, '🪨');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  cobweb_spindle(handIdx, col, effCost) {
+    const card = CARD_CATALOG.cobweb_spindle;
+    const candidates = state.isCylinderPhase
+      ? [col, (col - 1 + COLS) % COLS, (col + 1) % COLS]
+      : [col, col - 1, col + 1].filter((c) => c >= 0 && c < COLS);
+    const targetCells = [];
+    for (const cc of candidates) {
+      if (targetCells.length >= 2) break;
+      const ar = aiEngine.getAvailableRow(state.board, cc);
+      if (ar !== -1 && state.enchantGrid && state.enchantGrid[ar]) {
+        targetCells.push([ar, cc]);
+      }
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playCardChime();
+    triggerHaptic([20, 25]);
+    setStatusBanner(true, '🕸️ Spinning Arachnid Silk Spindle snares...');
+
+    runCardVFXWithCallback(playCobwebSpindleWeaveVFX, [col, targetCells], 740, () => {
+      let spun = 0;
+      for (const [ar, cc] of targetCells) {
+        if (state.enchantGrid && state.enchantGrid[ar]) {
+          state.enchantGrid[ar][cc] = ENCHANT_TYPES.WEB;
+          spawn3DShockwaveRing(ar, cc, 0xa855f7, 2.1, 420);
+          spun++;
+        }
+      }
+      if (spun > 0) rebuildEnchantmentRings();
+      state.stability += 1;
+      showToast(`🕸️ Arachnid Silk Spindle wove ${spun} Spider Web Slot(s) & restored +1 Stability!`, '🕸️');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  fool_magnet(handIdx, col, effCost) {
+    const card = CARD_CATALOG.fool_magnet;
+    const destR = aiEngine.getAvailableRow(state.board, col);
+    const neighbors = state.isCylinderPhase
+      ? [(col - 1 + COLS) % COLS, (col + 1) % COLS]
+      : [col - 1, col + 1].filter((c) => c >= 0 && c < COLS);
+    let srcCol = -1;
+    let srcR = -1;
+    if (destR !== -1) {
+      for (const nc of neighbors) {
+        const topR = aiEngine.getTopOccupiedRow(state.board, nc);
+        if (topR !== -1 && state.board[topR][nc] === AI) {
+          srcCol = nc;
+          srcR = topR;
+          break;
+        }
+      }
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playLodestoneHum ? sfx.playLodestoneHum() : sfx.playCardChime();
+    triggerHaptic([25, 30]);
+    setStatusBanner(true, "🧲 Pyrite Fool's Magnet yanking neighbor blocker...");
+
+    runCardVFXWithCallback(playFoolsMagnetYankVFX, [srcCol, srcR, col, destR], 760, () => {
+      if (srcCol !== -1 && destR !== -1 && state.board[srcR][srcCol] === AI) {
+        state.board[srcR][srcCol] = EMPTY;
+        applyColumnGravity(srcCol);
+        state.board[destR][col] = STONE;
+        rebuildBoardMeshes([srcCol, col]);
+        state.gold += 2;
+        state.stability += 1;
+        sfx.playCoinDing();
+        showToast(`🧲 Fool's Magnet yanked top AI from Col ${srcCol + 1} onto Col ${col + 1} as Stone (+$2 & +1 Stab)!`, '🧲');
+      } else {
+        state.gold += 3;
+        state.stability += 2;
+        sfx.playCoinDing();
+        showToast(`🧲 Fool's Magnet hummed with pyrite charge (+$3 Gold & +2 Stability)!`, '🧲');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  lantern_oil(handIdx, col, effCost) {
+    const card = CARD_CATALOG.lantern_oil;
+    const topR = aiEngine.getTopOccupiedRow(state.board, col);
+    const hasBlocker = topR !== -1 && (state.board[topR][col] === AI || state.board[topR][col] === STONE);
+    const splashRow = hasBlocker ? topR : Math.max(0, aiEngine.getAvailableRow(state.board, col));
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playHibachiSizzle();
+    triggerHaptic([30, 25, 40]);
+    setStatusBanner(true, '🪔 Splashing Whale-Oil Lamp flare...');
+
+    runCardVFXWithCallback(playWhaleOilSplashVFX, [col, splashRow, hasBlocker], 760, () => {
+      let burned = false;
+      if (hasBlocker) {
+        state.board[topR][col] = EMPTY;
+        applyColumnGravity(col);
+        rebuildBoardMeshes([col]);
+        onTokenShattered(1);
+        burned = true;
+      }
+      const openR = aiEngine.getAvailableRow(state.board, col);
+      if (openR !== -1 && state.enchantGrid && state.enchantGrid[openR]) {
+        state.enchantGrid[openR][col] = ENCHANT_TYPES.SPICE;
+        rebuildEnchantmentRings();
+      }
+      state.stability += 1;
+      showToast(
+        burned
+          ? `🪔 Whale-Oil Splash incinerated top blocker in Col ${col + 1} & ignited a Spice Slot (+1 Stab)!`
+          : `🪔 Whale-Oil Splash ignited a Volatile Spice Slot in Col ${col + 1} (+1 Stab)!`,
+        '🪔'
+      );
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  seismic_tambourine(handIdx, col, effCost) {
+    const card = CARD_CATALOG.seismic_tambourine;
+    const stones = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (state.board[r][c] === STONE) stones.push([r, c]);
+      }
+    }
+    const picks = shuffle(stones).slice(0, 2);
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playAnvilClang();
+    triggerHaptic([35, 25, 45]);
+    triggerBoardShake(0.26);
+    setStatusBanner(true, '🥁 Brass Seismic Tambourine shaking brittle stone...');
+
+    runCardVFXWithCallback(playSeismicTambourineQuakeVFX, [picks], 760, () => {
+      if (picks.length > 0) {
+        const colsHit = new Set();
+        picks.forEach(([sr, sc]) => {
+          state.board[sr][sc] = EMPTY;
+          colsHit.add(sc);
+        });
+        const colsArr = Array.from(colsHit);
+        colsArr.forEach((cc) => applyColumnGravity(cc));
+        rebuildBoardMeshes(colsArr);
+        state.gold += picks.length * 2;
+        onTokenShattered(picks.length);
+        triggerSettledBoardEnchantments();
+        showToast(`🥁 Seismic Tambourine shattered ${picks.length} Stone(s) for +$${picks.length * 2} Gold!`, '🥁');
+      } else {
+        state.stability += 3;
+        state.gold += 2;
+        sfx.playCoinDing();
+        showToast('🥁 Seismic Tambourine resonated across clean stone (+3 Stability & +$2 Gold)!', '🥁');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  mushroom_ring(handIdx, col, effCost) {
+    const card = CARD_CATALOG.mushroom_ring;
+    const openR = aiEngine.getAvailableRow(state.board, col);
+    const purgedRows = [];
+    for (let r = 0; r < ROWS; r++) {
+      if (state.enchantGrid && state.enchantGrid[r] && state.enchantGrid[r][col] === ENCHANT_TYPES.CURSED_SPORE) {
+        purgedRows.push(r);
+      }
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playCardChime();
+    triggerHaptic([18, 22, 28]);
+    setStatusBanner(true, '🍄 Sprouting Bioluminescent Fairy Ring...');
+
+    runCardVFXWithCallback(playFairyRingSproutVFX, [col, Math.max(0, openR), purgedRows], 760, () => {
+      for (let r = 0; r < ROWS; r++) {
+        if (state.enchantGrid && state.enchantGrid[r] && state.enchantGrid[r][col] === ENCHANT_TYPES.CURSED_SPORE) {
+          state.enchantGrid[r][col] = ENCHANT_TYPES.NONE;
+        }
+      }
+      if (openR !== -1 && state.enchantGrid && state.enchantGrid[openR]) {
+        state.enchantGrid[openR][col] = ENCHANT_TYPES.GILDED;
+      }
+      rebuildEnchantmentRings();
+      drawCards(1);
+      state.stability += 2;
+      showToast(`🍄 Bioluminescent Fairy Ring gilded Col ${col + 1}, drew 1 card, & restored +2 Stability!`, '🍄');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  slag_ladle(handIdx, col, effCost) {
+    const card = CARD_CATALOG.slag_ladle;
+    let highestStoneR = -1;
+    for (let r = ROWS - 1; r >= 0; r--) {
+      if (state.board[r][col] === STONE) {
+        highestStoneR = r;
+        break;
+      }
+    }
+    const pourRow = highestStoneR !== -1 ? highestStoneR : Math.max(0, aiEngine.getAvailableRow(state.board, col));
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playAlchemyCrucible ? sfx.playAlchemyCrucible() : sfx.playHibachiSizzle();
+    triggerHaptic([28, 25, 35]);
+    setStatusBanner(true, '🥄 Pouring Molten Slag Ladle...');
+
+    runCardVFXWithCallback(playMoltenSlagPourVFX, [col, pourRow, highestStoneR !== -1], 780, () => {
+      if (highestStoneR !== -1) {
+        state.board[highestStoneR][col] = PLAYER;
+        rebuildBoardMeshes([col]);
+        state.gold += 2;
+        sfx.playCoinDing();
+        showToast(`🥄 Molten Slag Ladle smelted Stone in Col ${col + 1} into your Amber Token (+$2 Gold)!`, '🥄');
+      } else {
+        const openR = aiEngine.getAvailableRow(state.board, col);
+        if (openR !== -1) spawnTokenMesh(openR, col, STONE);
+        state.mana = Math.min(state.maxMana + 2, state.mana + 1);
+        state.gold += 2;
+        sfx.playCoinDing();
+        showToast(`🥄 Molten Slag Ladle poured a Stone plug in Col ${col + 1} & refunded +1 Mana +$2 Gold!`, '🥄');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  grappling_hook(handIdx, col, effCost) {
+    const card = CARD_CATALOG.grappling_hook;
+    const playableRows = [];
+    const stack = [];
+    let fromR = -1;
+    for (let r = 0; r < ROWS; r++) {
+      if (state.board[r][col] !== VOID_CELL) {
+        playableRows.push(r);
+        if (state.board[r][col] !== EMPTY) {
+          if (state.board[r][col] === PLAYER && fromR === -1) fromR = r;
+          stack.push(state.board[r][col]);
+        }
+      }
+    }
+    const toR = stack.length > 0 ? playableRows[stack.length - 1] : 0;
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playCoasterWhoosh();
+    triggerHaptic([25, 30, 35]);
+    setStatusBanner(true, '🪝 Winching Clockwork Grappling Hook...');
+
+    runCardVFXWithCallback(playGrapplingHookWinchVFX, [col, fromR, toR], 780, () => {
+      const lowestPlayerIdx = stack.indexOf(PLAYER);
+      if (lowestPlayerIdx !== -1 && lowestPlayerIdx < stack.length - 1) {
+        const [pulled] = stack.splice(lowestPlayerIdx, 1);
+        stack.push(pulled);
+        playableRows.forEach((rr, idx) => {
+          state.board[rr][col] = idx < stack.length ? stack[idx] : EMPTY;
+        });
+        rebuildBoardMeshes([col]);
+        triggerSettledColumnEnchantments(col);
+      }
+      state.stability += 2;
+      state.gold += 1;
+      showToast(`🪝 Clockwork Grappling Hook hoisted your buried token to the top of Col ${col + 1} (+2 Stab & +$1)!`, '🪝');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  prism_lens(handIdx, col, effCost) {
+    const card = CARD_CATALOG.prism_lens;
+    const openR = aiEngine.getAvailableRow(state.board, col);
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playSacredHeartChoir ? sfx.playSacredHeartChoir() : sfx.playCardChime();
+    triggerHaptic([20, 25, 35]);
+    setStatusBanner(true, '💎 Refracting Prism Lens focusing Wild beam...');
+
+    runCardVFXWithCallback(playRefractingPrismBeamVFX, [col, Math.max(0, openR)], 760, () => {
+      if (openR !== -1 && state.enchantGrid && state.enchantGrid[openR]) {
+        state.enchantGrid[openR][col] = ENCHANT_TYPES.AMPLIFIER;
+        rebuildEnchantmentRings();
+      } else {
+        state.gold += 3;
+      }
+      drawCards(1);
+      state.stability += 1;
+      showToast(`💎 Refracting Prism Lens planted a Wild Amplifier Slot in Col ${col + 1}, drew 1 card & +1 Stab!`, '💎');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  centrifuge_drum(handIdx, col, effCost) {
+    const card = CARD_CATALOG.centrifuge_drum;
+    const topR = aiEngine.getTopOccupiedRow(state.board, col);
+    const hasBlocker = topR !== -1 && (state.board[topR][col] === AI || state.board[topR][col] === STONE);
+    const neighbors = state.isCylinderPhase
+      ? [(col - 1 + COLS) % COLS, (col + 1) % COLS]
+      : [col - 1, col + 1].filter((c) => c >= 0 && c < COLS);
+    const openNeighbors = neighbors.filter((nc) => aiEngine.getAvailableRow(state.board, nc) !== -1);
+    const destC = openNeighbors.length > 0 ? openNeighbors[0] : -1;
+    const destR = destC !== -1 ? aiEngine.getAvailableRow(state.board, destC) : -1;
+
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playCoasterWhoosh();
+    triggerHaptic([30, 25, 40]);
+    setStatusBanner(true, '⚙️ Spinning Dwarven Ore Centrifuge...');
+
+    runCardVFXWithCallback(playOreCentrifugeFlingVFX, [col, Math.max(0, topR), destC, destR, hasBlocker], 780, () => {
+      if (hasBlocker) {
+        state.board[topR][col] = EMPTY;
+        applyColumnGravity(col);
+        const affected = [col];
+        if (destC !== -1 && destR !== -1) {
+          state.board[destR][destC] = STONE;
+          affected.push(destC);
+        } else {
+          onTokenShattered(1);
+        }
+        rebuildBoardMeshes(affected);
+      }
+      state.gold += 3;
+      state.stability += 1;
+      sfx.playCoinDing();
+      showToast(`⚙️ Dwarven Ore Centrifuge flung Col ${col + 1}'s blocker aside (+$3 Gold & +1 Stab)!`, '⚙️');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  leech_jar(handIdx, col, effCost) {
+    const card = CARD_CATALOG.leech_jar;
+    let targetR = -1;
+    for (let r = ROWS - 1; r >= 0; r--) {
+      if (state.board[r][col] === AI) {
+        targetR = r;
+        break;
+      }
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playLancetSiphon ? sfx.playLancetSiphon() : sfx.playCardChime();
+    triggerHaptic([25, 25, 35]);
+    setStatusBanner(true, '🩸 Uncorking Jar of Medicinal Leeches...');
+
+    runCardVFXWithCallback(playMedicinalLeechDrainVFX, [col, Math.max(0, targetR), targetR !== -1], 760, () => {
+      state.mana = Math.min(state.maxMana + 2, state.mana + 1);
+      state.stability += 2;
+      if (targetR !== -1) {
+        state.board[targetR][col] = STONE;
+        rebuildBoardMeshes([col]);
+        showToast(`🩸 Medicinal Leeches drained AI in Col ${col + 1} to Stone (+1 Mana & +2 Stability)!`, '🩸');
+      } else {
+        state.gold += 2;
+        showToast(`🩸 Medicinal Leeches distilled +1 Mana, +2 Stability & +$2 Gold!`, '🩸');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  powder_charge(handIdx, col, effCost) {
+    const card = CARD_CATALOG.powder_charge;
+    const playableRows = [];
+    for (let r = 0; r < ROWS; r++) {
+      if (state.board[r][col] !== VOID_CELL) playableRows.push(r);
+    }
+    const bottomHalfRows = playableRows.slice(0, Math.ceil(playableRows.length / 2));
+    const blastedRows = [];
+    for (const r of bottomHalfRows) {
+      if ((state.board[r][col] === AI || state.board[r][col] === STONE) && blastedRows.length < 2) {
+        blastedRows.push(r);
+      }
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playJalapenoBlast();
+    triggerHaptic([45, 30, 65]);
+    triggerBoardShake(0.30);
+    setStatusBanner(true, "🧨 Detonating Sapper's Satchel Charge at column base...");
+
+    runCardVFXWithCallback(playSatchelChargeBlastVFX, [col, blastedRows], 780, () => {
+      let blasted = 0;
+      blastedRows.forEach((r) => {
+        if (state.board[r][col] === AI || state.board[r][col] === STONE) {
+          state.board[r][col] = EMPTY;
+          blasted++;
+        }
+      });
+      if (blasted > 0) {
+        applyColumnGravity(col);
+        rebuildBoardMeshes([col]);
+        state.gold += blasted * 2;
+        onTokenShattered(blasted);
+        triggerSettledColumnEnchantments(col);
+        showToast(`🧨 Satchel Charge demolished ${blasted} base blocker(s) in Col ${col + 1} (+$${blasted * 2} Gold)!`, '🧨');
+      } else {
+        state.stability += 2;
+        state.gold += 2;
+        showToast(`🧨 Satchel Charge cleared loose rubble in Col ${col + 1} (+$2 Gold & +2 Stability)!`, '🧨');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  mirror_shard(handIdx, col, effCost) {
+    const card = CARD_CATALOG.mirror_shard;
+    const mirrorCol = state.isCylinderPhase
+      ? ((col + Math.floor(COLS / 2)) % COLS)
+      : (COLS - 1 - col);
+    const hasStoneInCol = state.board.some((row) => row[col] === STONE);
+    if (mirrorCol === col && !hasStoneInCol) {
+      showToast('Center column mirrors itself—pick a side column or a column with Stone!', '🪞');
+      return true;
+    }
+    if (mirrorCol !== col) {
+      let capA = 0, capB = 0, lenA = 0, lenB = 0;
+      for (let r = 0; r < ROWS; r++) {
+        if (state.board[r][col] !== VOID_CELL) {
+          capA++;
+          if (state.board[r][col] !== EMPTY) lenA++;
+        }
+        if (state.board[r][mirrorCol] !== VOID_CELL) {
+          capB++;
+          if (state.board[r][mirrorCol] !== EMPTY) lenB++;
+        }
+      }
+      if (lenA > capB || lenB > capA) {
+        showToast('Carved cavern geometry blocks mirroring into a shorter column!', '⚠️');
+        return true;
+      }
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playBoardFlipWhoosh ? sfx.playBoardFlipWhoosh() : sfx.playCardChime();
+    triggerHaptic([30, 25, 45]);
+    setStatusBanner(true, `🪞 Silvered Mirror Shard reflecting Col ${col + 1} ↔ Col ${mirrorCol + 1}...`);
+
+    runCardVFXWithCallback(playSilveredMirrorSwapVFX, [col, mirrorCol], 800, () => {
+      if (mirrorCol !== col) {
+        const colATokens = [];
+        const colBTokens = [];
+        for (let r = 0; r < ROWS; r++) {
+          if (state.board[r][col] !== EMPTY && state.board[r][col] !== VOID_CELL) colATokens.push(state.board[r][col]);
+          if (state.board[r][mirrorCol] !== EMPTY && state.board[r][mirrorCol] !== VOID_CELL) colBTokens.push(state.board[r][mirrorCol]);
+        }
+        const fillCol = (cc, toks) => {
+          let idx = 0;
+          for (let r = 0; r < ROWS; r++) {
+            if (state.board[r][cc] === VOID_CELL) continue;
+            state.board[r][cc] = idx < toks.length ? toks[idx++] : EMPTY;
+          }
+        };
+        fillCol(col, colBTokens);
+        fillCol(mirrorCol, colATokens);
+      }
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (state.board[r][col] === STONE) {
+          state.board[r][col] = PLAYER;
+          state.lastPlayedCell = [r, col];
+          break;
+        }
+      }
+      rebuildBoardMeshes(mirrorCol !== col ? [col, mirrorCol] : [col]);
+      triggerSettledColumnEnchantments(col);
+      if (mirrorCol !== col) triggerSettledColumnEnchantments(mirrorCol);
+      state.stability += 2;
+      showToast(
+        mirrorCol !== col
+          ? `🪞 Silvered Mirror Shard swapped Col ${col + 1} ↔ Col ${mirrorCol + 1} & restored +2 Stability!`
+          : `🪞 Silvered Mirror Shard purified Col ${col + 1} Stone & restored +2 Stability!`,
+        '🪞'
+      );
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  gold_pan(handIdx, col, effCost) {
+    const card = CARD_CATALOG.gold_pan;
+    const stoneRows = [];
+    for (let r = 0; r < ROWS; r++) {
+      if (state.board[r][col] === STONE) stoneRows.push(r);
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playCoinDing();
+    triggerHaptic([20, 25, 35]);
+    setStatusBanner(true, "🪙 Swirling Prospector's Sluice Pan...");
+
+    runCardVFXWithCallback(playProspectorSluicePanVFX, [col, stoneRows], 760, () => {
+      let sifted = 0;
+      for (let r = 0; r < ROWS; r++) {
+        if (state.board[r][col] === STONE) {
+          state.board[r][col] = EMPTY;
+          sifted++;
+        }
+      }
+      if (sifted > 0) {
+        applyColumnGravity(col);
+        rebuildBoardMeshes([col]);
+        onTokenShattered(sifted);
+        triggerSettledColumnEnchantments(col);
+      }
+      let gilded = 0;
+      for (let r = 0; r < ROWS && gilded < 2; r++) {
+        if (state.board[r][col] === EMPTY && state.enchantGrid && state.enchantGrid[r] && state.enchantGrid[r][col] === ENCHANT_TYPES.NONE) {
+          state.enchantGrid[r][col] = ENCHANT_TYPES.GILDED;
+          gilded++;
+        }
+      }
+      if (gilded > 0) rebuildEnchantmentRings();
+      state.gold += 2;
+      showToast(`🪙 Sluice Pan sifted ${sifted} Stone(s), spawned ${gilded} Gilded Slot(s) in Col ${col + 1}, & minted +$2!`, '🪙');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  tesla_pylon(handIdx, col, effCost) {
+    const card = CARD_CATALOG.tesla_pylon;
+    let primaryR = -1;
+    for (let r = ROWS - 1; r >= 0; r--) {
+      if (state.board[r][col] === AI) {
+        primaryR = r;
+        break;
+      }
+    }
+    const neighbors = state.isCylinderPhase
+      ? [(col - 1 + COLS) % COLS, (col + 1) % COLS]
+      : [col - 1, col + 1].filter((c) => c >= 0 && c < COLS);
+    let secondaryCol = -1;
+    let secondaryR = -1;
+    for (const nc of neighbors) {
+      const tr = aiEngine.getTopOccupiedRow(state.board, nc);
+      if (tr !== -1 && state.board[tr][nc] === AI) {
+        secondaryCol = nc;
+        secondaryR = tr;
+        break;
+      }
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playBrimstoneLaser ? sfx.playBrimstoneLaser() : sfx.playJalapenoBlast();
+    triggerHaptic([35, 20, 50]);
+    triggerBoardShake(0.24);
+    setStatusBanner(true, '⚡ Voltaic Arc Pylon discharging chain lightning...');
+
+    runCardVFXWithCallback(playVoltaicArcPylonVFX, [col, primaryR, secondaryCol, secondaryR], 800, () => {
+      const affected = [];
+      let zapped = 0;
+      if (primaryR !== -1 && state.board[primaryR][col] === AI) {
+        state.board[primaryR][col] = EMPTY;
+        spawn3DParticleBurst(primaryR, col, 0x38bdf8, 16, 0.14, 460, 'octa');
+        affected.push(col);
+        zapped++;
+      }
+      if (secondaryCol !== -1 && secondaryR !== -1 && state.board[secondaryR][secondaryCol] === AI) {
+        state.board[secondaryR][secondaryCol] = EMPTY;
+        spawn3DParticleBurst(secondaryR, secondaryCol, 0xfde047, 16, 0.14, 460, 'octa');
+        affected.push(secondaryCol);
+        zapped++;
+      }
+      affected.forEach((cc) => applyColumnGravity(cc));
+      if (affected.length > 0) {
+        rebuildBoardMeshes(affected);
+        onTokenShattered(zapped);
+        affected.forEach((cc) => triggerSettledColumnEnchantments(cc));
+      }
+      state.mana = Math.min(state.maxMana + 2, state.mana + 1);
+      showToast(`⚡ Voltaic Arc Pylon chain-shattered ${zapped} AI token(s) & refunded +1 Mana!`, '⚡');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  sandworm_lure(handIdx, col, effCost) {
+    const card = CARD_CATALOG.sandworm_lure;
+    const span = state.isCylinderPhase
+      ? [(col - 1 + COLS) % COLS, col, (col + 1) % COLS]
+      : [col - 1, col, col + 1].filter((c) => c >= 0 && c < COLS);
+    const eatenCells = [];
+    span.forEach((cc) => {
+      const br = aiEngine.getBottomOccupiedRow(state.board, cc);
+      if (br !== -1 && (state.board[br][cc] === AI || state.board[br][cc] === STONE)) {
+        eatenCells.push([br, cc]);
+      }
+    });
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playTrapdoorRelease();
+    triggerHaptic([45, 30, 65]);
+    triggerBoardShake(0.32);
+    setStatusBanner(true, '🪱 Thumping Tremor Lure awakening tunnel wyrm...');
+
+    runCardVFXWithCallback(playSandwormTremorLureVFX, [col, span, eatenCells], 860, () => {
+      let eaten = 0;
+      const affected = [];
+      eatenCells.forEach(([br, cc]) => {
+        if (state.board[br][cc] === AI || state.board[br][cc] === STONE) {
+          state.board[br][cc] = EMPTY;
+          applyColumnGravity(cc);
+          affected.push(cc);
+          eaten++;
+        }
+      });
+      if (affected.length > 0) {
+        rebuildBoardMeshes(affected);
+        state.gold += eaten * 2;
+        onTokenShattered(eaten);
+        affected.forEach((cc) => triggerSettledColumnEnchantments(cc));
+        showToast(`🪱 Tunnel Wyrm devoured ${eaten} base blocker(s) across 3 columns (+$${eaten * 2} Gold)!`, '🪱');
+      } else {
+        state.stability += 3;
+        state.gold += 2;
+        showToast('🪱 Tremor Lure settled the bedrock (+3 Stability & +$2 Gold)!', '🪱');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  astral_compass(handIdx, col, effCost) {
+    const card = CARD_CATALOG.astral_compass;
+    const availR = aiEngine.getAvailableRow(state.board, col);
+    if (availR === -1) {
+      showToast('Target column is full!', '⚠️');
+      return true;
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playSacredHeartChoir ? sfx.playSacredHeartChoir() : sfx.playCardChime();
+    triggerHaptic([25, 25, 40]);
+    setStatusBanner(true, '🧭 Aligning Astrolabe of Convergence...');
+
+    runCardVFXWithCallback(playAstrolabeConvergenceVFX, [col, availR], 780, () => {
+      const rNow = aiEngine.getAvailableRow(state.board, col);
+      if (rNow !== -1) {
+        spawnTokenMesh(rNow, col, PLAYER);
+        triggerSlotEnchantment(rNow, col, PLAYER);
+        checkPlayerDropGambits(col);
+        const aboveR = aiEngine.getAvailableRow(state.board, col);
+        if (aboveR !== -1 && state.enchantGrid && state.enchantGrid[aboveR]) {
+          state.enchantGrid[aboveR][col] = ENCHANT_TYPES.GILDED;
+          rebuildEnchantmentRings();
+        }
+      }
+      drawBonusCards(2);
+      showToast(`🧭 Astrolabe of Convergence dropped your token in Col ${col + 1}, gilded above it, & drew 2 cards!`, '🧭');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  vampiric_siphon(handIdx, col, effCost) {
+    const card = CARD_CATALOG.vampiric_siphon;
+    let bestCell = null;
+    for (let r = ROWS - 1; r >= 0 && !bestCell; r--) {
+      for (let c = 0; c < COLS; c++) {
+        if (state.board[r][c] === AI) {
+          bestCell = [r, c];
+          break;
+        }
+      }
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playLancetSiphon ? sfx.playLancetSiphon() : sfx.playCardChime();
+    triggerHaptic([30, 25, 45]);
+    setStatusBanner(true, '🦇 Crimson Soul Siphon draining highest enemy spire...');
+
+    const vfxCol = bestCell ? bestCell[1] : col;
+    const vfxRow = bestCell ? bestCell[0] : Math.max(0, aiEngine.getAvailableRow(state.board, col));
+    runCardVFXWithCallback(playCrimsonSoulSiphonVFX, [vfxRow, vfxCol, !!bestCell], 780, () => {
+      state.stability += 2;
+      state.gold += 2;
+      if (bestCell) {
+        const [tr, tc] = bestCell;
+        state.board[tr][tc] = PLAYER;
+        rebuildBoardMeshes([tc]);
+        sfx.playCoinDing();
+        showToast(`🦇 Crimson Soul Siphon converted the AI token at Col ${tc + 1} into yours (+$2 & +2 Stab)!`, '🦇');
+      } else {
+        const openR = aiEngine.getAvailableRow(state.board, col);
+        if (openR !== -1) {
+          spawnTokenMesh(openR, col, PLAYER);
+          triggerSlotEnchantment(openR, col, PLAYER);
+          checkPlayerDropGambits(col);
+        }
+        showToast('🦇 Crimson Soul Siphon manifested an Amber Token (+$2 & +2 Stability)!', '🦇');
+      }
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  tectonic_press(handIdx, col, effCost) {
+    const card = CARD_CATALOG.tectonic_press;
+    const span = state.isCylinderPhase
+      ? [(col - 1 + COLS) % COLS, col, (col + 1) % COLS]
+      : [col - 1, col, col + 1].filter((c) => c >= 0 && c < COLS);
+    const crushedCells = [];
+    span.forEach((cc) => {
+      for (let r = 0; r < ROWS; r++) {
+        if (state.board[r][cc] === STONE) crushedCells.push([r, cc]);
+      }
+    });
+    if (crushedCells.length < 2) {
+      const topR = aiEngine.getTopOccupiedRow(state.board, col);
+      if (topR !== -1 && state.board[topR][col] === AI) crushedCells.push([topR, col]);
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playAnvilClang();
+    triggerHaptic([50, 30, 70]);
+    triggerBoardShake(0.34);
+    setStatusBanner(true, '🔨 Dropping Dwarven Stamp Mill across 3 columns...');
+
+    runCardVFXWithCallback(playDwarvenStampMillVFX, [col, span, crushedCells], 840, () => {
+      let stonesCrushed = 0;
+      let aiCrushed = 0;
+      const affected = new Set();
+      span.forEach((cc) => {
+        for (let r = 0; r < ROWS; r++) {
+          if (state.board[r][cc] === STONE) {
+            state.board[r][cc] = EMPTY;
+            stonesCrushed++;
+            affected.add(cc);
+          }
+        }
+      });
+      if (stonesCrushed < 2) {
+        const topR = aiEngine.getTopOccupiedRow(state.board, col);
+        if (topR !== -1 && state.board[topR][col] === AI) {
+          state.board[topR][col] = EMPTY;
+          aiCrushed++;
+          affected.add(col);
+        }
+      }
+      const colsArr = Array.from(affected);
+      colsArr.forEach((cc) => applyColumnGravity(cc));
+      if (colsArr.length > 0) {
+        rebuildBoardMeshes(colsArr);
+        onTokenShattered(stonesCrushed + aiCrushed);
+        colsArr.forEach((cc) => triggerSettledColumnEnchantments(cc));
+      }
+      const goldGain = Math.min(6, stonesCrushed * 2 + aiCrushed * 2);
+      state.gold += goldGain;
+      state.stability += 2;
+      showToast(`🔨 Dwarven Stamp Mill pulverized ${stonesCrushed + aiCrushed} blocker(s) (+$${goldGain} Gold & +2 Stab)!`, '🔨');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  twin_eclipse(handIdx, col, effCost) {
+    const card = CARD_CATALOG.twin_eclipse;
+    const r1 = aiEngine.getAvailableRow(state.board, col);
+    const neighbors = state.isCylinderPhase
+      ? [(col + 1) % COLS, (col - 1 + COLS) % COLS]
+      : [col + 1, col - 1].filter((c) => c >= 0 && c < COLS);
+    const partnerCol = neighbors.find((nc) => aiEngine.getAvailableRow(state.board, nc) !== -1);
+    const r2 = partnerCol !== undefined ? aiEngine.getAvailableRow(state.board, partnerCol) : -1;
+    if (r1 === -1 && partnerCol === undefined) {
+      showToast('Both target & adjacent columns are full!', '⚠️');
+      return true;
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playSacredHeartChoir ? sfx.playSacredHeartChoir() : sfx.playCardChime();
+    triggerHaptic([30, 25, 50]);
+    setStatusBanner(true, '🌗 Syzygy Twin Eclipse aligning adjacent columns...');
+
+    runCardVFXWithCallback(playSyzygyTwinEclipseVFX, [col, r1, partnerCol !== undefined ? partnerCol : -1, r2], 800, () => {
+      const droppedCols = [];
+      const curR1 = aiEngine.getAvailableRow(state.board, col);
+      if (curR1 !== -1) {
+        spawnTokenMesh(curR1, col, PLAYER);
+        triggerSlotEnchantment(curR1, col, PLAYER);
+        checkPlayerDropGambits(col);
+        droppedCols.push(col + 1);
+      }
+      if (partnerCol !== undefined && !aiEngine.findWinningLine(state.board, PLAYER)) {
+        const curR2 = aiEngine.getAvailableRow(state.board, partnerCol);
+        if (curR2 !== -1) {
+          spawnTokenMesh(curR2, partnerCol, PLAYER);
+          triggerSlotEnchantment(curR2, partnerCol, PLAYER);
+          checkPlayerDropGambits(partnerCol);
+          droppedCols.push(partnerCol + 1);
+        }
+      }
+      state.stability += 2;
+      showToast(`🌗 Syzygy Twin Eclipse dropped Amber Tokens in Col(s) ${droppedCols.join(' & ')} (+2 Stability)!`, '🌗');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  chronos_rewind(handIdx, col, effCost) {
+    const card = CARD_CATALOG.chronos_rewind;
+    const aiTargets = [];
+    for (let r = ROWS - 1; r >= 0 && aiTargets.length < 2; r--) {
+      const rowMatches = [];
+      for (let c = 0; c < COLS; c++) {
+        if (state.board[r][c] === AI) rowMatches.push([r, c]);
+      }
+      shuffle(rowMatches).forEach((pair) => {
+        if (aiTargets.length < 2) aiTargets.push(pair);
+      });
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playDaliClockTick ? sfx.playDaliClockTick() : sfx.playCardChime();
+    triggerHaptic([35, 25, 55]);
+    triggerBoardShake(0.28);
+    setStatusBanner(true, '⌛ Chronos Hourglass Shatter unwinding enemy turns...');
+
+    runCardVFXWithCallback(playChronosHourglassRewindVFX, [aiTargets], 820, () => {
+      const affected = new Set();
+      aiTargets.forEach(([tr, tc]) => {
+        if (state.board[tr][tc] === AI) {
+          state.board[tr][tc] = EMPTY;
+          affected.add(tc);
+          spawn3DParticleBurst(tr, tc, 0x2dd4bf, 16, 0.14, 480, 'octa');
+        }
+      });
+      const colsArr = Array.from(affected);
+      colsArr.forEach((cc) => applyColumnGravity(cc));
+      if (colsArr.length > 0) {
+        rebuildBoardMeshes(colsArr);
+        onTokenShattered(aiTargets.length);
+        colsArr.forEach((cc) => triggerSettledColumnEnchantments(cc));
+      }
+      drawCards(1);
+      state.stability += 3;
+      showToast(`⌛ Chronos Hourglass erased ${aiTargets.length} AI token(s), drew 1 card & restored +3 Stability!`, '⌛');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  philosopher_stone(handIdx, col, effCost) {
+    const card = CARD_CATALOG.philosopher_stone;
+    const stones = [];
+    for (let r = ROWS - 1; r >= 0; r--) {
+      for (let c = 0; c < COLS; c++) {
+        if (state.board[r][c] === STONE) stones.push([r, c]);
+      }
+    }
+    const chosen = stones.slice(0, 2);
+    if (chosen.length < 2) {
+      let bestExposedAI = null;
+      for (let c = 0; c < COLS; c++) {
+        const topR = aiEngine.getTopOccupiedRow(state.board, c);
+        if (topR !== -1 && state.board[topR][c] === AI) {
+          if (!bestExposedAI || topR > bestExposedAI[0]) {
+            bestExposedAI = [topR, c];
+          }
+        }
+      }
+      if (bestExposedAI) chosen.push(bestExposedAI);
+    }
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playAlchemyCrucible ? sfx.playAlchemyCrucible() : sfx.playCardChime();
+    triggerHaptic([35, 30, 55]);
+    setStatusBanner(true, "♦️ Invoking Rubedo Philosopher's Stone...");
+
+    runCardVFXWithCallback(playPhilosopherStoneRubedoVFX, [chosen], 820, () => {
+      const affected = new Set();
+      chosen.forEach(([tr, tc]) => {
+        state.board[tr][tc] = PLAYER;
+        state.lastPlayedCell = [tr, tc];
+        affected.add(tc);
+        spawn3DShockwaveRing(tr, tc, 0xfde047, 2.5, 480);
+      });
+      if (affected.size > 0) rebuildBoardMeshes(Array.from(affected));
+      state.gold += 4;
+      sfx.playCoinDing();
+      showToast(`♦️ Rubedo Philosopher's Stone transmuted ${chosen.length} piece(s) into Amber & minted +$4 Gold!`, '♦️');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  void_singularity(handIdx, col, effCost) {
+    const card = CARD_CATALOG.void_singularity;
+    const topR = aiEngine.getTopOccupiedRow(state.board, col);
+    const hasCrush = topR !== -1 && (state.board[topR][col] === AI || state.board[topR][col] === STONE);
+    // Preview neighbor allied tokens that will spiral into col!
+    const pulledSources = [];
+    let simOpenCount = 0;
+    for (let r = 0; r < ROWS; r++) {
+      if (state.board[r][col] === EMPTY) simOpenCount++;
+    }
+    if (hasCrush) simOpenCount++;
+    let nextDestR = Math.max(0, hasCrush ? topR : aiEngine.getAvailableRow(state.board, col));
+    const offsets = [-1, 1, -2, 2];
+    for (const d of offsets) {
+      if (pulledSources.length >= 2 || pulledSources.length >= simOpenCount) break;
+      const nc = state.isCylinderPhase ? ((col + d + COLS) % COLS) : (col + d);
+      if (nc < 0 || nc >= COLS || nc === col) continue;
+      const nTop = aiEngine.getTopOccupiedRow(state.board, nc);
+      if (nTop !== -1 && (state.board[nTop][nc] === PLAYER || state.board[nTop][nc] === WILD)) {
+        pulledSources.push({ r: nTop, c: nc, piece: state.board[nTop][nc], destR: Math.min(ROWS - 1, nextDestR++) });
+      }
+    }
+
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playBoardFlipWhoosh ? sfx.playBoardFlipWhoosh() : sfx.playJalapenoBlast();
+    triggerHaptic([45, 30, 65]);
+    triggerBoardShake(0.32);
+    setStatusBanner(true, '🕳️ Pocket Event Horizon bending neighboring columns inward...');
+
+    runCardVFXWithCallback(playPocketEventHorizonVFX, [col, hasCrush ? topR : -1, pulledSources], 840, () => {
+      const affected = new Set([col]);
+      if (hasCrush && (state.board[topR][col] === AI || state.board[topR][col] === STONE)) {
+        state.board[topR][col] = EMPTY;
+        applyColumnGravity(col);
+        onTokenShattered(1);
+      }
+      let pulled = 0;
+      for (const src of pulledSources) {
+        const destR = aiEngine.getAvailableRow(state.board, col);
+        if (destR === -1) break;
+        if (state.board[src.r][src.c] === PLAYER || state.board[src.r][src.c] === WILD) {
+          const piece = state.board[src.r][src.c];
+          state.board[src.r][src.c] = EMPTY;
+          applyColumnGravity(src.c);
+          state.board[destR][col] = piece;
+          affected.add(src.c);
+          pulled++;
+        }
+      }
+      const colsArr = Array.from(affected);
+      rebuildBoardMeshes(colsArr);
+      colsArr.forEach((cc) => triggerSettledColumnEnchantments(cc));
+      state.stability += 2;
+      showToast(`🕳️ Pocket Event Horizon pulled ${pulled} allied token(s) onto Col ${col + 1} (+2 Stability)!`, '🕳️');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  ophanim_wheel(handIdx, col, effCost) {
+    const card = CARD_CATALOG.ophanim_wheel;
+    let convertR = -1;
+    for (let r = ROWS - 1; r >= 0; r--) {
+      if (state.board[r][col] === AI || state.board[r][col] === STONE) {
+        convertR = r;
+        break;
+      }
+    }
+    const neighbors = state.isCylinderPhase
+      ? [(col - 1 + COLS) % COLS, (col + 1) % COLS]
+      : [col - 1, col + 1].filter((c) => c >= 0 && c < COLS);
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playSacredHeartChoir ? sfx.playSacredHeartChoir() : sfx.playCardChime();
+    triggerHaptic([40, 30, 60]);
+    setStatusBanner(true, '☸️ Blazing Ophanim Chariot descending...');
+
+    runCardVFXWithCallback(playBlazingOphanimChariotVFX, [col, convertR !== -1 ? convertR : 2, neighbors], 840, () => {
+      if (convertR !== -1 && (state.board[convertR][col] === AI || state.board[convertR][col] === STONE)) {
+        state.board[convertR][col] = WILD;
+      }
+      rebuildBoardMeshes([col]);
+      const availR = aiEngine.getAvailableRow(state.board, col);
+      if (availR !== -1) {
+        spawnTokenMesh(availR, col, PLAYER);
+        triggerSlotEnchantment(availR, col, PLAYER);
+        checkPlayerDropGambits(col);
+      }
+      let gilded = 0;
+      neighbors.forEach((nc) => {
+        const nr = aiEngine.getAvailableRow(state.board, nc);
+        if (nr !== -1 && state.enchantGrid && state.enchantGrid[nr]) {
+          state.enchantGrid[nr][nc] = ENCHANT_TYPES.GILDED;
+          gilded++;
+        }
+      });
+      if (gilded > 0) rebuildEnchantmentRings();
+      showToast(`☸️ Blazing Ophanim sanctified Col ${col + 1} to Wild, dropped your token, & gilded ${gilded} neighbor(s)!`, '☸️');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
+  ragnarok_anvil(handIdx, col, effCost) {
+    const card = CARD_CATALOG.ragnarok_anvil;
+    const smashedRows = [];
+    for (let r = ROWS - 1; r >= 0 && smashedRows.length < 2; r--) {
+      if (state.board[r][col] === AI || state.board[r][col] === STONE) {
+        smashedRows.push(r);
+      }
+    }
+    const previewLandR = Math.max(0, aiEngine.getTopOccupiedRow(state.board, col) - smashedRows.length + 1);
+    state.busy = true;
+    consumeCardAndClearSelection(handIdx, effCost);
+    sfx.playAnvilClang();
+    triggerHaptic([55, 30, 80]);
+    triggerBoardShake(0.38);
+    setStatusBanner(true, '⚒️ World-Breaker Forge Hammer striking column...');
+
+    runCardVFXWithCallback(playRagnarokForgeHammerVFX, [col, smashedRows, previewLandR], 840, () => {
+      let smashed = 0;
+      smashedRows.forEach((r) => {
+        if (state.board[r][col] === AI || state.board[r][col] === STONE) {
+          state.board[r][col] = EMPTY;
+          smashed++;
+        }
+      });
+      if (smashed > 0) {
+        applyColumnGravity(col);
+        rebuildBoardMeshes([col]);
+        onTokenShattered(smashed);
+        triggerSettledColumnEnchantments(col);
+      }
+      const availR = aiEngine.getAvailableRow(state.board, col);
+      if (availR !== -1) {
+        spawnTokenMesh(availR, col, PLAYER);
+        triggerSlotEnchantment(availR, col, PLAYER);
+        checkPlayerDropGambits(col);
+      }
+      state.gold += 3;
+      state.stability += 3;
+      sfx.playCoinDing();
+      showToast(`⚒️ World-Breaker Forge Hammer crushed ${smashed} blocker(s), dropped your token, & granted +$3 / +3 Stab!`, '⚒️');
+      finalizeChoreographedCard(card, effCost);
+    });
+    return true;
+  },
+
   dead_weight(handIdx, col, effCost) {
     const card = CARD_CATALOG.dead_weight;
     const effR = Math.max(0, aiEngine.getTopOccupiedRow(state.board, col));
@@ -2604,7 +4193,7 @@ const CARD_EFFECT_HANDLERS = {
     triggerHaptic([25, 20, 35]);
     setStatusBanner(true, '🪨 Pulverizing Dead Weight Curse Stone...');
 
-    runCardVFXWithCallback(playPetrifiedBlockVFX, [effR, col], 740, () => {
+    runCardVFXWithCallback(playDeadWeightBanishVFX, [effR, col], 760, () => {
       spawn3DShockwaveRing(effR, col, 0xa855f7, 2.5, 480);
       spawn3DParticleBurst(effR, col, 0xe2e8f0, 16, 0.13, 480, 'octa');
       showToast('🪨 Dead Weight Stone pulverized & permanently banished from your deck!', '✨');
@@ -2638,6 +4227,23 @@ function triggerPostCardCastGambits(card, effCost) {
     spawnFloatingPop("🔍 Jeweler's Loupe: +$2 Gold!", 'text-sky-300', 4400);
   }
 
+  // Eternal Ouroboros Torc Gambit: First spell cast each floor echoes back into your deck/drawPile +$2 Gold
+  if (hasGambit('ouroboros_signet') && !state.ouroborosEchoUsedThisFloor) {
+    state.ouroborosEchoUsedThisFloor = true;
+    const canEcho = typeof isCardEchoEligible === 'function' ? isCardEchoEligible(card.id) : true;
+    if (canEcho) {
+      const insIdx = Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * (state.drawPile.length + 1));
+      state.drawPile.splice(insIdx, 0, card.id);
+      state.gold += 2;
+      spawnFloatingPop(`🐍 Ouroboros Torc: Echoed ${card.name} & +$2!`, 'text-emerald-300', 5000);
+    } else {
+      state.gold += 4;
+      spawnFloatingPop(`🐍 Ouroboros Torc: ${card.name} immune to Echo (+$4 Gold)!`, 'text-amber-300', 5000);
+    }
+    sfx.playCoinDing();
+    pulseGambitBadgeInHUD('ouroboros_signet');
+  }
+
   // Alchemical Forge Bellows Gambit: Casting 2 cards in the same turn refunds +1 Mana & +$1 Gold
   state.cardsCastThisTurn = (state.cardsCastThisTurn || 0) + 1;
   if (hasGambit('copper_retort') && state.cardsCastThisTurn >= 2 && !state.bellowsTriggeredThisTurn) {
@@ -2649,19 +4255,33 @@ function triggerPostCardCastGambits(card, effCost) {
     spawnFloatingPop('🏺 Copper Retort: +1 Mana & +$1 Gold!', 'text-amber-300', 4800);
     showToast('🏺 Copper Retort Flask (2nd Spell This Turn): Distilled +1 Mana & +$1 Gold!', '⚗️', 4500);
   }
+
+  // Endless Affix: Arcane Static (3+ cards/turn adds 1 temporary Dead Weight to drawPile)
+  if (typeof hasEndlessAffix === 'function' && hasEndlessAffix('arcane_static') && state.cardsCastThisTurn >= 3 && !state.arcaneStaticTriggeredThisTurn) {
+    state.arcaneStaticTriggeredThisTurn = true;
+    const insIdx = Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * (state.drawPile.length + 1));
+    state.drawPile.splice(insIdx, 0, 'dead_weight');
+    state.tempFloorCards = state.tempFloorCards || [];
+    state.tempFloorCards.push('dead_weight');
+    showToast('⚡ Arcane Static (3+ spells): Shuffled a temporary Dead Weight into draw pile!', '⚡', 4200);
+  }
 }
 
-function castCardOnColumn(handIdx, col) {
+function castCardOnColumn(handIdx, col, isRemoteDuelAction = false) {
   const cardId = state.hand[handIdx];
   const card = CARD_CATALOG[cardId];
+  const wasDiscountedByDali = hasGambit('dali_clock') && DALI_DISCOUNTED_CARDS.has(cardId) && !state.daliDiscountUsedThisTurn;
   const effCost = getEffectiveCardCost(cardId);
   if (!card || state.mana < effCost) return;
 
-  if (hasGambit('dali_clock') && DALI_DISCOUNTED_CARDS.has(cardId)) {
+  const preRngState = state.rngState;
+  const markDaliDiscountConsumed = () => {
+    if (!wasDiscountedByDali) return;
+    state.daliDiscountUsedThisTurn = true;
     sfx.playDaliClockTick();
     pulseGambitBadgeInHUD('dali_clock');
     spawnFloatingPop('🕰️ Dalí Clock: -1 Mana Discount!', 'text-teal-300', 4200);
-  }
+  };
 
   const prevDeckLen = state.masterDeck.length;
   const handler = CARD_EFFECT_HANDLERS[cardId];
@@ -2669,6 +4289,13 @@ function castCardOnColumn(handIdx, col) {
     const handledManaAndCompletion = handler(handIdx, col, effCost);
     if (handledManaAndCompletion) {
       if (state.masterDeck.length < prevDeckLen) {
+        if (!isRemoteDuelAction && typeof broadcastDuelGameplayActionIfNeeded === 'function') {
+          broadcastDuelGameplayActionIfNeeded(col, { cardIdx: handIdx, reserveIdx: null, rngStateBefore: preRngState });
+        }
+        if (typeof recordCardCastStat === 'function' && card.id !== 'dead_weight') {
+          recordCardCastStat();
+        }
+        markDaliDiscountConsumed();
         triggerPostCardCastGambits(card, effCost);
         updateHUD();
       }
@@ -2676,7 +4303,14 @@ function castCardOnColumn(handIdx, col) {
     }
   }
 
+  if (!isRemoteDuelAction && typeof broadcastDuelGameplayActionIfNeeded === 'function') {
+    broadcastDuelGameplayActionIfNeeded(col, { cardIdx: handIdx, reserveIdx: null, rngStateBefore: preRngState });
+  }
   consumeCardAndClearSelection(handIdx, effCost);
+  if (typeof recordCardCastStat === 'function' && card.id !== 'dead_weight') {
+    recordCardCastStat();
+  }
+  markDaliDiscountConsumed();
   triggerPostCardCastGambits(card, effCost);
   if (resolvePostCardWinState()) return;
   updateHUD();
@@ -2687,14 +4321,31 @@ function castCardOnColumn(handIdx, col) {
 // AI TURN, TELEGRAPHED BOSS RULES & STALACTITE COLLAPSE
 // ============================================================================
 function triggerAITurn() {
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    advanceDuelTurn();
+    return;
+  }
+  state.lastActionWasDrop = false;
   state.turn = AI;
   state.busy = true;
   clearActionSelection();
   updateColumnPreviewVisual(-1);
   setStatusBanner(false, 'Opponent AI is calculating minimax response...');
 
-  setTimeout(() => {
-    if (state.gameOver) return;
+  const sessionEpoch = state._matchSessionId || 0;
+  const floorEpoch = state.floorIdx;
+  const turnEpoch = state.turnNumber;
+
+  setTimeout(async () => {
+    if (
+      state.gameOver ||
+      state.turn !== AI ||
+      (state._matchSessionId || 0) !== sessionEpoch ||
+      state.floorIdx !== floorEpoch ||
+      state.turnNumber !== turnEpoch
+    ) {
+      return;
+    }
 
     const prePlayerWin = aiEngine.findWinningLine(state.board, PLAYER);
     if (prePlayerWin) {
@@ -2703,7 +4354,33 @@ function triggerAITurn() {
     }
 
     const floorData = getFloorConfig(state.floorIdx);
-    const decision = aiEngine.analyzeBoard(state.board, floorData.depth, state.enchantGrid, true, floorData.isBoss);
+    let decision;
+    try {
+      decision = await aiEngine.analyzeBoardAsync(
+        state.board,
+        floorData.depth,
+        state.enchantGrid,
+        true,
+        floorData.isBoss
+      );
+    } catch (_) {
+      decision = aiEngine.analyzeBoard(
+        state.board.map((r) => r.slice()),
+        Math.min(4, floorData.depth || 4),
+        state.enchantGrid ? state.enchantGrid.map((r) => r.slice()) : null,
+        true,
+        floorData.isBoss
+      );
+    }
+    if (
+      state.gameOver ||
+      state.turn !== AI ||
+      (state._matchSessionId || 0) !== sessionEpoch ||
+      state.floorIdx !== floorEpoch ||
+      state.turnNumber !== turnEpoch
+    ) {
+      return;
+    }
     let col = decision.bestCol;
 
     if (col === -1) {
@@ -2711,11 +4388,15 @@ function triggerAITurn() {
       if (validCols.length > 0) col = validCols[0];
     }
 
+    let aiPlacedCell = null;
     if (col !== -1) {
       const r = aiEngine.getAvailableRow(state.board, col);
-      sfx.playWoodClack(false);
-      spawnTokenMesh(r, col, AI);
-      triggerSlotEnchantment(r, col, AI);
+      if (r !== -1) {
+        sfx.playWoodClack(false);
+        spawnTokenMesh(r, col, AI);
+        triggerSlotEnchantment(r, col, AI);
+        aiPlacedCell = [r, col];
+      }
     }
 
     // Check if the AI's standard token drop immediately ended the floor before firing Boss abilities
@@ -2726,7 +4407,7 @@ function triggerAITurn() {
     }
 
     const checkAndResolveAIWin = () => {
-      const aiWin = aiEngine.findWinningLine(state.board, AI);
+      let aiWin = aiEngine.findWinningLine(state.board, AI);
       if (!aiWin) return false;
       if (hasGambit('obsidian_cat') && !state.catNineLivesUsed) {
         state.catNineLivesUsed = true;
@@ -2734,14 +4415,29 @@ function triggerAITurn() {
         triggerHaptic([45, 25, 70]);
         triggerBoardShake(0.30);
         pulseGambitBadgeInHUD('obsidian_cat');
-        const [winR, winC] = aiWin[aiWin.length - 1];
-        spawn3DShockwaveRing(winR, winC, 0xfacc15, 2.8, 520);
-        spawn3DParticleBurst(winR, winC, 0xa855f7, 20, 0.15, 540, 'cone');
-        state.board[winR][winC] = EMPTY;
-        applyColumnGravity(winC);
-        rebuildBoardMeshes([winC]);
-        onTokenShattered(1);
-        showToast("🐈‍⬛ NINE LIVES! Obsidian Cat clawed & shattered the AI's winning 4th token!", '🐈‍⬛');
+
+        const touchedCols = new Set();
+        let shatteredCount = 0;
+        let preferCell = (aiPlacedCell && aiWin.some(([wr, wc]) => wr === aiPlacedCell[0] && wc === aiPlacedCell[1]))
+          ? aiPlacedCell
+          : aiWin[Math.floor(aiWin.length / 2)];
+
+        while (aiWin && shatteredCount < 4) {
+          const [winR, winC] = preferCell || aiWin[Math.floor(aiWin.length / 2)];
+          preferCell = null;
+          spawn3DShockwaveRing(winR, winC, 0xfacc15, 2.8, 520);
+          spawn3DParticleBurst(winR, winC, 0xa855f7, 20, 0.15, 540, 'cone');
+          state.board[winR][winC] = EMPTY;
+          applyColumnGravity(winC);
+          touchedCols.add(winC);
+          shatteredCount++;
+          aiWin = aiEngine.findWinningLine(state.board, AI);
+        }
+        const touchedArr = Array.from(touchedCols);
+        rebuildBoardMeshes(touchedArr);
+        onTokenShattered(shatteredCount);
+        touchedArr.forEach((cc) => triggerSettledColumnEnchantments(cc));
+        showToast("🐈‍⬛ NINE LIVES! Obsidian Cat clawed & shattered the AI's winning formation!", '🐈‍⬛');
         return false;
       }
       handleFloorDefeat(aiWin);
@@ -2766,13 +4462,46 @@ function triggerAITurn() {
       }
 
       state.stability--;
-      if (state.stability <= 0) {
+      if (state.stability <= 0 && hasGambit('phoenix_cinder') && !state.phoenixCinderUsedThisFloor) {
+        state.phoenixCinderUsedThisFloor = true;
+        state.stability = 5;
+        state.gold += 3;
+        const foeCells = [];
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            if (state.board[r][c] === AI || state.board[r][c] === STONE) foeCells.push([r, c]);
+          }
+        }
+        const picks = shuffle(foeCells).slice(0, 2);
+        const hitCols = new Set();
+        picks.forEach(([pr, pc]) => {
+          state.board[pr][pc] = EMPTY;
+          hitCols.add(pc);
+          spawn3DParticleBurst(pr, pc, 0xf97316, 18, 0.14, 520, 'cone');
+        });
+        const hitArr = Array.from(hitCols);
+        hitArr.forEach((cc) => applyColumnGravity(cc));
+        if (hitArr.length > 0) {
+          rebuildBoardMeshes(hitArr);
+          onTokenShattered(picks.length);
+          hitArr.forEach((cc) => triggerSettledColumnEnchantments(cc));
+          const postCinderPlayerWin = aiEngine.findWinningLine(state.board, PLAYER);
+          if (postCinderPlayerWin) {
+            handleFloorVictory(postCinderPlayerWin);
+            return;
+          }
+          if (checkAndResolveAIWin()) return;
+        }
+        sfx.playHibachiSizzle();
+        pulseGambitBadgeInHUD('phoenix_cinder');
+        showToast('🔥 PHOENIX CINDER REBIRTH! Prevented Cavern Collapse, restored 5 Stability, blasted 2 blockers & +$3!', '🔥', 5500);
+      } else if (state.stability <= 0) {
         const stonesToDrop = state.isCylinderPhase ? 2 : 1;
         const collapsedCols = [];
         for (let sIdx = 0; sIdx < stonesToDrop; sIdx++) {
           const validCols = getPlayableColumns();
           if (validCols.length > 0) {
-            const collapseCol = validCols[Math.floor(Math.random() * validCols.length)];
+            const collapseCol = validCols[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * validCols.length)];
             const cr = aiEngine.getAvailableRow(state.board, collapseCol);
             if (cr !== -1) {
               spawn3DColumnBeam(collapseCol, 0x78716c, 0.42, 460, false);
@@ -2792,16 +4521,28 @@ function triggerAITurn() {
         }
       }
 
+      if (typeof applyEndlessTurnEndAffixes === 'function') {
+        applyEndlessTurnEndAffixes();
+      }
       if (aiEngine.isBoardFull(state.board)) {
         handleDraw();
         return;
       }
 
+      if (typeof recordTurnCompletedStat === 'function') {
+        recordTurnCompletedStat();
+      }
       state.turn = PLAYER;
       state.turnNumber++;
       state.cardsCastThisTurn = 0;
+      state.arcaneStaticTriggeredThisTurn = false;
+      state.consecutiveBonusTurns = 0;
       state.bellowsTriggeredThisTurn = false;
       state.bloodletterHealCountThisTurn = 0;
+      state.crimsonChaliceHealThisTurn = 0;
+      state.daliDiscountUsedThisTurn = false;
+      state.lodestoneRingUsedThisTurn = false;
+      state.blastGogglesUsedThisTurn = false;
       if (!state.isCarouselRotating) {
         state.busy = false;
       }
@@ -2822,6 +4563,15 @@ function triggerAITurn() {
         drawCards(cardsToDraw);
       }
 
+      if (hasGambit('quicksilver_hourglass') && state.turnNumber % 4 === 0) {
+        state.mana = Math.min(state.maxMana + 2, state.mana + 1);
+        state.stability += 2;
+        drawCards(1, 1);
+        sfx.playDaliClockTick ? sfx.playDaliClockTick() : sfx.playCardChime();
+        pulseGambitBadgeInHUD('quicksilver_hourglass');
+        spawnFloatingPop(`⏳ Quicksilver Turn ${state.turnNumber}: +1M, +1 Card & +2 Stab!`, 'text-sky-300', 5000);
+      }
+
       updateHUD();
       updateTelemetryBadges();
       setStatusBanner(true, 'Your Turn • Drag across columns to aim');
@@ -2835,7 +4585,7 @@ function triggerAITurn() {
     if (isBossAbilityDue) {
       setStatusBanner(false, `⚡ ${floorData.boss} is unleashing its Boss Ability...`);
       setTimeout(() => {
-        if (state.gameOver) return;
+        if (state.gameOver || (state._matchSessionId || 0) !== sessionEpoch) return;
         executeRandomizedBossAbility(arch, finalizeAITurn);
       }, 540);
     } else {
@@ -2868,7 +4618,7 @@ const BOSS_ABILITY_HANDLERS = {
     if (bestCol === -1 || targetRow === -1) {
       const openCols = getPlayableColumns();
       if (openCols.length > 0) {
-        bestCol = openCols.includes(3) ? 3 : openCols[Math.floor(Math.random() * openCols.length)];
+        bestCol = openCols.includes(3) ? 3 : openCols[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * openCols.length)];
         targetRow = aiEngine.getAvailableRow(state.board, bestCol);
         isFallbackDrop = true;
       } else {
@@ -2973,7 +4723,7 @@ const BOSS_ABILITY_HANDLERS = {
         else if (info.vals.length >= 1) popCols.push(c);
       }
       const pool = multiCols.length > 0 ? multiCols : (popCols.length > 0 ? popCols : [2, 3, 4]);
-      state.bossMarkedCol = pool[Math.floor(Math.random() * pool.length)];
+      state.bossMarkedCol = pool[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * pool.length)];
     };
 
     if (typeof playBossChronosDaliVFX === 'function') {
@@ -2986,7 +4736,8 @@ const BOSS_ABILITY_HANDLERS = {
             for (let i = 0; i < occupiedRows.length; i++) {
               state.board[occupiedRows[i]][mc] = stack[i];
             }
-            rebuildBoardMeshes();
+            rebuildBoardMeshes([mc]);
+            triggerSettledColumnEnchantments(mc);
             showToast(`🕰️ Chronos Dalí Warden inverted Col ${mc + 1} upside down!`, '🌀');
           } else {
             showToast(`🕰️ Chronos Dalí Warden warped time in Col ${mc + 1}!`, '🌀');
@@ -3024,7 +4775,7 @@ const BOSS_ABILITY_HANDLERS = {
       if (count >= 1) anyPopCols.push(c);
     }
     const pool = stackedCols.length > 0 ? stackedCols : anyPopCols;
-    const tc = pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : 3;
+    const tc = pool.length > 0 ? pool[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * pool.length)] : 3;
     const botR = Math.max(0, aiEngine.getBottomOccupiedRow(state.board, tc));
 
     if (typeof playBossMagmaLeviathanVFX === 'function') {
@@ -3037,6 +4788,7 @@ const BOSS_ABILITY_HANDLERS = {
             applyColumnGravity(tc);
             onTokenShattered(1);
             rebuildBoardMeshes([tc]);
+            triggerSettledColumnEnchantments(tc);
             showToast(`🌋 Magma Leviathan melted the base of Col ${tc + 1} & shifted the stack down!`, '🔥');
           } else {
             showToast(`🌋 Magma Leviathan erupted molten magma through Col ${tc + 1}!`, '🔥');
@@ -3134,8 +4886,10 @@ const BOSS_ABILITY_HANDLERS = {
     let hasValidPair = false;
 
     if (pPool.length > 0 && aPool.length > 0) {
-      [pr, pc] = pPool[Math.floor(Math.random() * pPool.length)];
-      [ar, ac] = aPool[Math.floor(Math.random() * aPool.length)];
+      const maxPR = Math.max(...pPool.map((item) => item[0]));
+      const topPPool = pPool.filter((item) => item[0] === maxPR);
+      [pr, pc] = topPPool[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * topPPool.length)];
+      [ar, ac] = aPool[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * aPool.length)];
       hasValidPair = true;
     }
 
@@ -3172,7 +4926,7 @@ const BOSS_ABILITY_HANDLERS = {
 
   tectonic_behemoth(onComplete) {
     const openCols = getPlayableColumns();
-    const sc = openCols.length > 0 ? openCols[Math.floor(Math.random() * openCols.length)] : 3;
+    const sc = openCols.length > 0 ? openCols[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * openCols.length)] : 3;
     const sr = openCols.length > 0 ? aiEngine.getAvailableRow(state.board, sc) : 2;
 
     if (typeof playBossTectonicBehemothVFX === 'function') {
@@ -3245,7 +4999,7 @@ const BOSS_ABILITY_HANDLERS = {
     if (pullMoves.length === 0) {
       const openCols = getPlayableColumns();
       if (openCols.length > 0) {
-        const sc = openCols.includes(mc) ? mc : openCols[Math.floor(Math.random() * openCols.length)];
+        const sc = openCols.includes(mc) ? mc : openCols[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * openCols.length)];
         const sr = aiEngine.getAvailableRow(state.board, sc);
         if (sr !== -1) condensedStoneCell = [sr, sc];
       }
@@ -3262,6 +5016,7 @@ const BOSS_ABILITY_HANDLERS = {
           }
         });
         rebuildBoardMeshes([mc, ...neighbors]);
+        [mc, ...neighbors].forEach((cc) => triggerSettledColumnEnchantments(cc));
         showToast(`🧲 Abyssal Lodestone pulled ${pullMoves.length} neighbor token(s) into Singularity Col ${mc + 1}!`, '🧲');
       } else if (condensedStoneCell) {
         const [sr, sc] = condensedStoneCell;
@@ -3271,8 +5026,8 @@ const BOSS_ABILITY_HANDLERS = {
 
       const validMarkCols = [1, 2, 3, 4, 5].filter((c) => aiEngine.getAvailableRow(state.board, c) !== -1);
       state.bossMarkedCol = validMarkCols.length > 0
-        ? validMarkCols[Math.floor(Math.random() * validMarkCols.length)]
-        : Math.floor(Math.random() * COLS);
+        ? validMarkCols[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * validMarkCols.length)]
+        : Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * COLS);
       updateHUD();
       updateTelemetryBadges();
     };
@@ -3308,12 +5063,13 @@ const BOSS_ABILITY_HANDLERS = {
         else if (state.board[topR][c] !== VOID_CELL) anyTopCols.push([topR, c, state.board[topR][c]]);
       }
     }
-    const dragPool = playerCols.length > 0 ? playerCols : anyTopCols;
+    const rawDragPool = playerCols.length > 0 ? playerCols : anyTopCols;
+    const orderedDragPool = [...shuffle(rawDragPool)].sort((a, b) => b[0] - a[0]);
     let dragMove = null;
-    for (const [pr, pc, pieceType] of shuffle(dragPool)) {
+    for (const [pr, pc, pieceType] of orderedDragPool) {
       const adjOpen = [pc - 1, pc + 1].filter((ac) => ac >= 0 && ac < COLS && aiEngine.getAvailableRow(state.board, ac) !== -1);
       if (adjOpen.length > 0) {
-        const destC = adjOpen[Math.floor(Math.random() * adjOpen.length)];
+        const destC = adjOpen[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * adjOpen.length)];
         const destR = aiEngine.getAvailableRow(state.board, destC);
         dragMove = { fromR: pr, fromC: pc, toR: destR, toC: destC, pieceType };
         break;
@@ -3339,6 +5095,8 @@ const BOSS_ABILITY_HANDLERS = {
           state.board[actualDestR][toC] = pieceType || PLAYER;
         }
         rebuildBoardMeshes([fromC, toC]);
+        triggerSettledColumnEnchantments(fromC);
+        triggerSettledColumnEnchantments(toC);
         draggedMsg = ` & dragged Col ${fromC + 1} token into Col ${toC + 1}`;
       }
       rebuildEnchantmentRings();
@@ -3451,6 +5209,7 @@ function triggerFinalBossBoardRotation(targetIdx, toastMessage, onComplete = nul
     saveCurrentTesseractBoardState();
   }
   const nextIdx = ((targetIdx % 4) + 4) % 4;
+  const carouselEpoch = state._matchSessionId || 0;
   const startMs = performance.now();
   const durationMs = 1150;
   let swappedAtMidpoint = false;
@@ -3466,6 +5225,12 @@ function triggerFinalBossBoardRotation(targetIdx, toastMessage, onComplete = nul
   spawn3DShockwaveRing(2, 3, 0xc084fc, 3.8, 680);
 
   function stepCarouselRotation() {
+    if ((state._matchSessionId || 0) !== carouselEpoch) {
+      boardGroup.rotation.set(0, 0, 0);
+      boardGroup.position.set(0, 0, 0);
+      state.isCarouselRotating = false;
+      return;
+    }
     const elapsed = performance.now() - startMs;
     const p = Math.min(1, elapsed / durationMs);
 
@@ -3617,10 +5382,18 @@ function triggerTesseractPlanarBoardShatter(winLine, shatteredBoardIdx, onComple
     ring.visible = false;
   });
 
+  const shatterEpoch = state._matchSessionId || 0;
   const startMs = performance.now();
   const durationMs = 1320;
 
   function stepBoardShatter(now) {
+    if ((state._matchSessionId || 0) !== shatterEpoch) {
+      if (baseMesh) {
+        baseMesh.position.set(0, START_Y - 1.0, 0);
+        baseMesh.rotation.set(0, 0, 0);
+      }
+      return;
+    }
     const p = Math.min(1, (now - startMs) / durationMs);
     dynamicFrameGroup.children.forEach((strut) => {
       const u = strut.userData;
@@ -3683,6 +5456,7 @@ function ensurePhase2BoardHasTokensForCombo() {
 }
 
 function triggerTesseractPhase2OpenerCombo(onComplete = null) {
+  const phase2Epoch = state._matchSessionId || 0;
   state.busy = true;
   state.tesseractPhase2ComboUsed = true;
 
@@ -3723,6 +5497,7 @@ function triggerTesseractPhase2OpenerCombo(onComplete = null) {
   );
 
   const executeTokenShatterAndThenFlip = () => {
+    if ((state._matchSessionId || 0) !== phase2Epoch) return;
     // Shatter the 50% glowing tokens simultaneously
     const affectedColsSet = new Set();
     chosenToShatter.forEach(([r, c]) => {
@@ -3752,6 +5527,7 @@ function triggerTesseractPhase2OpenerCombo(onComplete = null) {
 
     // Action 2 (after remaining tokens fall & settle): Summon 3D Tesseract Model + Custom 4D Board Upheaval Flip
     setTimeout(() => {
+      if ((state._matchSessionId || 0) !== phase2Epoch) return;
       if (typeof playBossSovereignTesseractVFX === 'function') {
         playBossSovereignTesseractVFX();
       }
@@ -3771,6 +5547,11 @@ function triggerTesseractPhase2OpenerCombo(onComplete = null) {
       const flipStart = performance.now();
 
       function stepTesseractUpheavalFlip(now) {
+        if ((state._matchSessionId || 0) !== phase2Epoch) {
+          boardGroup.rotation.set(0, 0, 0);
+          boardGroup.position.set(0, 0, 0);
+          return;
+        }
         const rawP = Math.min(1, (now - flipStart) / flipDuration);
         const ease = rawP < 0.5
           ? 4 * rawP * rawP * rawP
@@ -3890,6 +5671,7 @@ function triggerTesseractPhase2OpenerCombo(onComplete = null) {
         );
 
         setTimeout(() => {
+          if ((state._matchSessionId || 0) !== phase2Epoch) return;
           state.turn = PLAYER;
           state.busy = false;
           updateHUD();
@@ -3912,6 +5694,7 @@ function triggerTesseractPhase2OpenerCombo(onComplete = null) {
 
 
 function triggerPhase3VoidFlamePurge(onComplete = null) {
+  const purgeEpoch = state._matchSessionId || 0;
   state.busy = true;
 
   // Save a pre-burn snapshot so if the player loses in Phase 3 and clicks "Retry Floor",
@@ -3946,9 +5729,9 @@ function triggerPhase3VoidFlamePurge(onComplete = null) {
     spawn3DParticleBurst(2, c, 0xf43f5e, 12, 0.14, 760, 'octa');
   }
 
-  setStatusBanner(false, `🔥 VOID FLAME PURGE! Burning current Hand, Reserve Tokens & Relics, and draining Mana to 0/3!`);
+  setStatusBanner(false, `🔥 VOID FLAME PURGE! Burning Relics & Reserves, scattering Hand into Deck, and draining Mana to 0/3!`);
   showToast(
-    '🔥 VOID FLAME PURGE! Current Hand, Reserve Tokens & Relics burned — Remaining Deck intact & Mana drained to 0/3!',
+    '🔥 VOID FLAME PURGE! Relics & Reserves burned — Hand scattered back into Deck & Mana drained to 0/3!',
     '🔥',
     4500,
     'border-purple-400/90 text-purple-100'
@@ -3972,7 +5755,7 @@ function triggerPhase3VoidFlamePurge(onComplete = null) {
 
   uiTargets.forEach(({ el, delay }) => {
     setTimeout(() => {
-      if (!el) return;
+      if (!el || (state._matchSessionId || 0) !== purgeEpoch) return;
       el.classList.add('void-flame-incinerating');
       if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
         const flameOverlay = document.createElement('div');
@@ -3983,23 +5766,40 @@ function triggerPhase3VoidFlamePurge(onComplete = null) {
   });
 
   setTimeout(() => {
+    if ((state._matchSessionId || 0) !== purgeEpoch) return;
     state.voidFlamePurged = true;
     state.gambits = [];
     state.maxGambitSlots = 0;
     state.reservePouch = [];
 
-    // Burn ONLY the cards currently in the player's hand, keeping whatever remains in drawPile!
-    if (Array.isArray(state.hand) && state.hand.length > 0) {
-      state.hand.forEach((burnedCardId) => {
-        if (burnedCardId && Array.isArray(state.masterDeck)) {
-          const mIdx = state.masterDeck.indexOf(burnedCardId);
-          if (mIdx !== -1) state.masterDeck.splice(mIdx, 1);
-        }
-      });
-    }
+    // Scatter current hand cards back into drawPile instead of permanently destroying thin decks!
+    const scatteredHand = Array.isArray(state.hand) ? [...state.hand] : [];
     state.hand = [];
+    let nextDrawPile = [
+      ...(Array.isArray(state.drawPile) ? state.drawPile : []),
+      ...scatteredHand
+    ];
 
-    // Drain Max Mana to 3 (and clamp current Mana to 3)
+    // If a streamlined deck already expended its spells across the 4 planar boards,
+    // reconstitute up to 3 Astral Echo cards from the floor-start deck so the 0/3 Mana pool stays active!
+    if (nextDrawPile.length < 3) {
+      const sourceDeck = (state.floorStartSnapshot && Array.isArray(state.floorStartSnapshot.masterDeck) && state.floorStartSnapshot.masterDeck.length > 0)
+        ? state.floorStartSnapshot.masterDeck
+        : ((state._preVoidFlameSnapshot && Array.isArray(state._preVoidFlameSnapshot.masterDeck) && state._preVoidFlameSnapshot.masterDeck.length > 0)
+            ? state._preVoidFlameSnapshot.masterDeck
+            : ['pebble', 'oracle_peek', 'pickaxe']);
+      const validEchoes = shuffle(sourceDeck.filter((id) => id && id !== 'dead_weight' && CARD_CATALOG[id]));
+      while (nextDrawPile.length < 3 && validEchoes.length > 0) {
+        const echoCardId = validEchoes.pop();
+        nextDrawPile.push(echoCardId);
+        if (Array.isArray(state.masterDeck)) {
+          state.masterDeck.push(echoCardId);
+        }
+      }
+    }
+    state.drawPile = shuffle(nextDrawPile);
+
+    // Drain Max Mana to 3 (and clamp current Mana to 0/3)
     state.maxMana = 3;
     state.mana = 0;
 
@@ -4014,6 +5814,7 @@ function triggerPhase3VoidFlamePurge(onComplete = null) {
 }
 
 function triggerPhase3EtherealCylinderTransition() {
+  const cylTransEpoch = state._matchSessionId || 0;
   state.busy = true;
   setStatusBanner(false, `🌌 All 4 Planar Boards Shattered (1/5 ❤️)! The subterranean cavern is collapsing into the Ethereal Plane...`);
   showToast(
@@ -4024,6 +5825,7 @@ function triggerPhase3EtherealCylinderTransition() {
   );
 
   const startCylinderDescent = () => {
+    if ((state._matchSessionId || 0) !== cylTransEpoch) return;
     if (typeof setActiveBoardCols === 'function') {
       setActiveBoardCols(12);
     }
@@ -4050,6 +5852,9 @@ function triggerPhase3EtherealCylinderTransition() {
     state.meshes = createGrid(ROWS, 12, null);
 
     generateSlotEnchantments();
+    if (typeof applyA10CylinderVoidCells === 'function') {
+      applyA10CylinderVoidCells();
+    }
     rebuild3DBoardGeometry(state.boardMask);
     rebuildEnchantmentRings();
     updateHUD();
@@ -4067,6 +5872,10 @@ function triggerPhase3EtherealCylinderTransition() {
     const descentDuration = 2200;
 
     function stepCylinderDescent(now) {
+      if ((state._matchSessionId || 0) !== cylTransEpoch) {
+        state.isCylinderLowering = false;
+        return;
+      }
       const p = Math.min(1, (now - descentStart) / descentDuration);
       const easeOut = 1 - Math.pow(1 - p, 3);
 
@@ -4098,7 +5907,7 @@ function triggerPhase3EtherealCylinderTransition() {
           updateHUD();
           updateTelemetryBadges();
           showToast(
-            '🪐 FINAL PHASE (1/5 ❤️): 12-Column Rotating Cylinder! Hand, Reserves & Relics Burned • Mana Drained to 0/3!',
+            `🪐 FINAL PHASE (1/5 ❤️): 12-Column Rotating Cylinder! Relics & Reserves Burned • ${state.drawPile.length} Spells in Deck • Mana 0/3!`,
             '🪐',
             6200,
             'border-amber-300/90 text-amber-100'
@@ -4118,8 +5927,14 @@ function triggerPhase3EtherealCylinderTransition() {
   }
 }
 
-function triggerSovereignTesseractFinalDeathSequence(winLine, floorData) {
+function triggerSovereignTesseractFinalDeathSequence(winLine, floorData, winCombo = null) {
+  const deathSeqEpoch = state._matchSessionId || 0;
   state.busy = true;
+  if (typeof recordFloorVictoryStat === 'function') {
+    recordFloorVictoryStat(true, !!(winCombo && winCombo.isOverkill), winLine);
+  }
+  state.intermissionStage = state.isEndless ? 'endless_boon' : 'none';
+  state.runComplete = !state.isEndless;
   state.gameOver = true;
   state.bossHp = 0;
   state.isCylinderRotationPaused = true;
@@ -4141,15 +5956,23 @@ function triggerSovereignTesseractFinalDeathSequence(winLine, floorData) {
         if (state.board[r][c] === STONE) stoneCount++;
       }
     }
-    philosopherBonus = Math.max(3, stoneCount * 2);
+    philosopherBonus = Math.max(2, stoneCount * 2);
     pulseGambitBadgeInHUD('alkahest_vial');
   }
 
+  const rawOverkill = (winCombo && winCombo.isOverkill) ? (winCombo.bonusGold || 0) : 0;
+  const crestBonus = hasGambit('blood_anvil_crest') ? (rawOverkill > 0 ? rawOverkill : 2) : 0;
+  const lunchboxBonus = hasGambit('tin_lunchbox') ? 3 : 0;
+  const overkillBonus = rawOverkill + (rawOverkill > 0 ? crestBonus : 0);
+  const overkillLabel = (winCombo && winCombo.isOverkill) ? (winCombo.label || '') : '';
   const baseReward = 7;
   const speedBonus = Math.max(0, state.stability);
-  const totalEarned = baseReward + speedBonus + philosopherBonus;
+  const totalEarned = baseReward + speedBonus + philosopherBonus + lunchboxBonus + (rawOverkill === 0 ? crestBonus : 0) + overkillBonus;
   state.gold += totalEarned;
-  state.pendingVictoryPayout = { totalEarned, speedBonus };
+  state.pendingVictoryPayout = { totalEarned, speedBonus, overkillBonus, overkillLabel };
+  if (overkillBonus > 0) {
+    spawnFloatingPop(`⚡ ${overkillLabel} +$${overkillBonus} Gold!`, 'text-amber-200', 5400);
+  }
   updateHUD();
 
   // Stage 1 (0.0s - 1.6s): Resonance Overload & Colossal 4D Hypercube Manifestation
@@ -4182,6 +6005,7 @@ function triggerSovereignTesseractFinalDeathSequence(winLine, floorData) {
   const totalCols = COLS;
   for (let c = 0; c < totalCols; c++) {
     setTimeout(() => {
+      if ((state._matchSessionId || 0) !== deathSeqEpoch) return;
       sfx.playShatterCrunch();
       triggerBoardShake(0.32);
       const midR = Math.floor(ROWS / 2);
@@ -4215,6 +6039,7 @@ function triggerSovereignTesseractFinalDeathSequence(winLine, floorData) {
 
   // Stage 3A (3.4s): Singularity Implosion
   setTimeout(() => {
+    if ((state._matchSessionId || 0) !== deathSeqEpoch) return;
     clearThreeGroup(dynamicFrameGroup);
     clearThreeGroup(enchantGroup);
     if (typeof sfx.playPlanarBoardShatter === 'function') {
@@ -4226,6 +6051,7 @@ function triggerSovereignTesseractFinalDeathSequence(winLine, floorData) {
 
   // Stage 3B (4.0s): Fourfold Supernova Eruption & Victory Fanfare
   setTimeout(() => {
+    if ((state._matchSessionId || 0) !== deathSeqEpoch) return;
     clearThreeGroup(tokensGroup);
     if (typeof sfx.playSovereignVictoryFanfare === 'function') {
       sfx.playSovereignVictoryFanfare();
@@ -4241,8 +6067,17 @@ function triggerSovereignTesseractFinalDeathSequence(winLine, floorData) {
     setStatusBanner(true, `🏆 THE SOVEREIGN TESSERACT IS SHATTERED! Earned +$${totalEarned} Gold!`);
   }, 4000);
 
-  // Stage 4 (6.3s): Open Final Ascension Victory Modal
+  // Stage 4 (6.3s): Open Final Ascension Victory Modal (or Endless Transcendent Boon Altar)
   setTimeout(() => {
+    if ((state._matchSessionId || 0) !== deathSeqEpoch) return;
+    if (state.isEndless) {
+      if (typeof openEndlessBoonModal === 'function') {
+        openEndlessBoonModal(false);
+      } else {
+        openBossVictoryChest(floorData);
+      }
+      return;
+    }
     showGameOverModal(
       true,
       'Subterranean Ascension Mastered!',
@@ -4252,6 +6087,7 @@ function triggerSovereignTesseractFinalDeathSequence(winLine, floorData) {
 }
 
 function triggerAct4MidpointBoardFlush(shouldAdvanceToAI, floorData) {
+  const flushEpoch = state._matchSessionId || 0;
   sfx.playTrapdoorRelease();
   triggerHaptic([60, 40, 90, 40, 80]);
   triggerBoardShake(0.55);
@@ -4282,6 +6118,11 @@ function triggerAct4MidpointBoardFlush(shouldAdvanceToAI, floorData) {
   const startMs = performance.now();
   const flushDuration = 1150;
   function stepBoardShakeTilt() {
+    if ((state._matchSessionId || 0) !== flushEpoch) {
+      boardGroup.rotation.set(0, 0, 0);
+      boardGroup.position.set(0, 0, 0);
+      return;
+    }
     const p = Math.min(1, (performance.now() - startMs) / flushDuration);
     boardGroup.rotation.z = Math.sin(p * Math.PI * 6) * 0.085 * (1 - p);
     boardGroup.position.y = Math.sin(p * Math.PI * 4) * 0.22 * (1 - p);
@@ -4304,6 +6145,7 @@ function triggerAct4MidpointBoardFlush(shouldAdvanceToAI, floorData) {
   setStatusBanner(true, `🌪️ Midpoint Cataclysm (2/4 ❤️)! Shaking all tokens out for a clean board...`);
 
   setTimeout(() => {
+    if ((state._matchSessionId || 0) !== flushEpoch) return;
     state.board = Array.from({ length: ROWS }, (_, r) =>
       Array.from({ length: COLS }, (_, c) => (state.boardMask[r][c] ? EMPTY : VOID_CELL))
     );
@@ -4360,9 +6202,24 @@ function highlightWinningLine(winLine) {
   });
 }
 
-function handleFloorVictory(winLine) {
+function handleFloorVictory(winLine, precomputedCombo = null) {
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    handleDuelRoundVictory(state.duelMode.activeSeat, winLine);
+    return;
+  }
   state.busy = true;
+  const winCombo = (precomputedCombo && precomputedCombo.won)
+    ? precomputedCombo
+    : ((typeof aiEngine.analyzeWinningCombo === 'function')
+        ? aiEngine.analyzeWinningCombo(state.board, PLAYER)
+        : null);
+  const effectiveWinLine = (winCombo && winCombo.won && Array.isArray(winCombo.allCells) && winCombo.allCells.length >= 4)
+    ? winCombo.allCells
+    : winLine;
+  winLine = effectiveWinLine;
   highlightWinningLine(winLine);
+  const overkillBonus = (winCombo && winCombo.isOverkill) ? (winCombo.bonusGold || 0) : 0;
+  const overkillLabel = (winCombo && winCombo.isOverkill) ? (winCombo.label || '') : '';
   const floorData = getFloorConfig(state.floorIdx);
   const isTesseractBoss = floorData.isBoss && floorData.bossArchetype && floorData.bossArchetype.id === 'sovereign_tesseract';
 
@@ -4383,10 +6240,15 @@ function handleFloorVictory(winLine) {
       const shatteredLabel = (state.tesseractBoards[shatteredIdx] && state.tesseractBoards[shatteredIdx].label) || `Board ${shatteredIdx + 1}`;
       setStatusBanner(true, `✨ Connect 4 on ${shatteredLabel}! Fracturing dimensional board...`);
 
+      const tessHeartEpoch = state._matchSessionId || 0;
       // Give 780ms for the winning token to physically drop into its slot and highlight the 4-in-a-row before shattering the board!
       setTimeout(() => {
+        if ((state._matchSessionId || 0) !== tessHeartEpoch) return;
         state.bossHp = nextRemHp;
-        state.gold += 2;
+        const crestMult = hasGambit('blood_anvil_crest') ? 2 : 1;
+        const crestFlat = (hasGambit('blood_anvil_crest') && overkillBonus === 0) ? 2 : 0;
+        const phaseGold = 2 + overkillBonus * crestMult + crestFlat;
+        state.gold += phaseGold;
         const remHp = state.bossHp;
 
         const hpStrip = document.getElementById('boss-hp-strip');
@@ -4396,7 +6258,13 @@ function handleFloorVictory(winLine) {
         }
         updateHUD();
 
-        spawnFloatingPop(`💥 ${shatteredLabel} Shattered! (${remHp}/${state.bossMaxHp} ❤️ Left) +$2`, 'text-rose-300', 4800);
+        spawnFloatingPop(
+          overkillBonus > 0
+            ? `⚡ ${overkillLabel} • ${shatteredLabel} Shattered! +$${phaseGold}`
+            : `💥 ${shatteredLabel} Shattered! (${remHp}/${state.bossMaxHp} ❤️ Left) +$2`,
+          overkillBonus > 0 ? 'text-amber-200' : 'text-rose-300',
+          5000
+        );
         setStatusBanner(true, `💥 ${shatteredLabel} Shattered (${remHp}/${state.bossMaxHp} ❤️ Left)! Removing board from rotation...`);
 
         // If the 4th planar board just shattered (dropping Boss to 1/5 HP), stop the normal boss BGM immediately
@@ -4450,9 +6318,11 @@ function handleFloorVictory(winLine) {
     }
 
     // Final Phase 3 Cylinder Beaten (1/5 HP -> 0/5 HP): Let the winning token drop into the cylinder slot (780ms), then cut BGM & launch Final Destruction!
+    const tessFinalEpoch = state._matchSessionId || 0;
     setStatusBanner(true, `✨ Final Connect 4 Connected! Breaching Sovereign Tesseract Core...`);
     setTimeout(() => {
-      triggerSovereignTesseractFinalDeathSequence(winLine, floorData);
+      if ((state._matchSessionId || 0) !== tessFinalEpoch) return;
+      triggerSovereignTesseractFinalDeathSequence(winLine, floorData, winCombo);
     }, 780);
     return;
   }
@@ -4463,7 +6333,10 @@ function handleFloorVictory(winLine) {
     state.lastActionWasDrop = false;
 
     state.bossHp -= 1;
-    state.gold += 2;
+    const crestMult = hasGambit('blood_anvil_crest') ? 2 : 1;
+    const crestFlat = (hasGambit('blood_anvil_crest') && overkillBonus === 0) ? 2 : 0;
+    const phaseGold = 2 + overkillBonus * crestMult + crestFlat;
+    state.gold += phaseGold;
     sfx.playBossPhaseShatter();
     triggerHaptic([50, 35, 80, 35, 60]);
     triggerBoardShake(0.34);
@@ -4504,16 +6377,26 @@ function handleFloorVictory(winLine) {
       return;
     }
 
-    spawnFloatingPop(`💔 -1 Boss HP! (${remHp}/${state.bossMaxHp} ❤️ Left) +$2`, 'text-rose-300', 4800);
+    spawnFloatingPop(
+      overkillBonus > 0
+        ? `⚡ ${overkillLabel} • -1 Boss HP! +$${phaseGold}`
+        : `💔 -1 Boss HP! (${remHp}/${state.bossMaxHp} ❤️ Left) +$2`,
+      overkillBonus > 0 ? 'text-amber-200' : 'text-rose-300',
+      5000
+    );
     showToast(
-      `💥 Depleted 1 Boss HP (${remHp}/${state.bossMaxHp} ❤️ Left)! Your winning piece in Col ${stoneC + 1} turned into Petrified Stone — Battle Continues!`,
-      '🪨',
-      5000,
-      'border-rose-400/80 text-rose-100'
+      overkillBonus > 0
+        ? `⚡ ${overkillLabel} (+$${overkillBonus} Bonus)! Depleted 1 Boss HP (${remHp}/${state.bossMaxHp} ❤️ Left) — Winning piece calcified to Stone!`
+        : `💥 Depleted 1 Boss HP (${remHp}/${state.bossMaxHp} ❤️ Left)! Your winning piece in Col ${stoneC + 1} turned into Petrified Stone — Battle Continues!`,
+      overkillBonus > 0 ? '⚡' : '🪨',
+      5200,
+      overkillBonus > 0 ? 'border-amber-300/85 text-amber-100' : 'border-rose-400/80 text-rose-100'
     );
     setStatusBanner(true, `💥 Boss HP Depleted (${remHp}/${state.bossMaxHp} ❤️ Left)! Winning piece calcified to Stone...`);
 
+    const bossHeartEpoch = state._matchSessionId || 0;
     setTimeout(() => {
+      if ((state._matchSessionId || 0) !== bossHeartEpoch) return;
       state.board[stoneR][stoneC] = STONE;
       let extraLine = aiEngine.findWinningLine(state.board, PLAYER);
       while (extraLine) {
@@ -4559,6 +6442,14 @@ function handleFloorVictory(winLine) {
       updateCavernAesthetics();
     }
   }
+  if (typeof recordFloorVictoryStat === 'function') {
+    recordFloorVictoryStat(!!floorData.isBoss, !!(winCombo && winCombo.isOverkill), winLine);
+  }
+  const isFinalFloorWin = (state.floorIdx === TOTAL_FLOORS - 1) && !state.isEndless;
+  state.intermissionStage = isFinalFloorWin
+    ? 'none'
+    : (floorData.isBoss ? (state.isEndless ? 'endless_boon' : 'boss_chest') : 'bazaar');
+  state.runComplete = isFinalFloorWin;
   state.gameOver = true;
   sfx.playResultChime(true);
   triggerHaptic([40, 30, 70]);
@@ -4571,22 +6462,60 @@ function handleFloorVictory(winLine) {
         if (state.board[r][c] === STONE) stoneCount++;
       }
     }
-    philosopherBonus = Math.max(3, stoneCount * 2);
+    philosopherBonus = Math.max(2, stoneCount * 2);
     pulseGambitBadgeInHUD('alkahest_vial');
     spawnFloatingPop(`🧪 Alkahest Vial: +$${philosopherBonus} Gold!`, 'text-purple-300', 5000);
   }
 
+  let relicClearBonus = 0;
+  let effectiveOverkillBonus = overkillBonus;
+  if (hasGambit('tin_lunchbox')) {
+    relicClearBonus += 3;
+    pulseGambitBadgeInHUD('tin_lunchbox');
+    spawnFloatingPop('🍱 Tin Lunchbox: +$3 Gold!', 'text-amber-200', 4800);
+  }
+  if (hasGambit('blood_anvil_crest')) {
+    if (effectiveOverkillBonus > 0) {
+      effectiveOverkillBonus *= 2;
+    } else {
+      relicClearBonus += 2;
+    }
+    pulseGambitBadgeInHUD('blood_anvil_crest');
+  }
+
+  if (typeof resetParadoxRerollAllowance === 'function') {
+    resetParadoxRerollAllowance();
+  }
+
   const baseReward = floorData.isBoss ? 7 : 3;
   const speedBonus = Math.max(0, state.stability);
-  const totalEarned = baseReward + speedBonus + philosopherBonus;
+  const rawTotalEarned = baseReward + speedBonus + philosopherBonus + relicClearBonus + effectiveOverkillBonus;
+  const gremlinTaxRate = Math.min(0.75, Math.max(0, state.activeGremlinBountyTax || 0));
+  const gremlinTaxDeducted = gremlinTaxRate > 0 ? Math.max(1, Math.floor(rawTotalEarned * gremlinTaxRate)) : 0;
+  const totalEarned = Math.max(1, rawTotalEarned - gremlinTaxDeducted);
+  state.activeGremlinBountyTax = 0;
   state.gold += totalEarned;
-  state.pendingVictoryPayout = { totalEarned, speedBonus };
+  state.pendingVictoryPayout = { totalEarned, speedBonus, overkillBonus: effectiveOverkillBonus, overkillLabel, gremlinTaxDeducted };
+  if (gremlinTaxDeducted > 0) {
+    spawnFloatingPop(`👺 Gremlin Lien: -$${gremlinTaxDeducted} Gold!`, 'text-rose-300', 5000);
+  }
+  if (effectiveOverkillBonus > 0) {
+    spawnFloatingPop(`⚡ ${overkillLabel} +$${effectiveOverkillBonus} Gold!`, 'text-amber-200', 5400);
+    showToast(`⚡ ${overkillLabel} Awarded +$${effectiveOverkillBonus} Overkill Bonus Gold!`, '⚡', 5400, 'border-amber-300/85 text-amber-100');
+  }
   updateHUD();
 
-  setStatusBanner(true, `🎉 Floor ${floorData.floor} Cleared! Earned +$${totalEarned} Gold!`);
+  setStatusBanner(
+    true,
+    overkillBonus > 0
+      ? `⚡ ${overkillLabel} Floor ${floorData.floor} Cleared! Earned +$${totalEarned} Gold!`
+      : `🎉 Floor ${floorData.floor} Cleared! Earned +$${totalEarned} Gold!`
+  );
 
+  const vicEpoch = state._matchSessionId || 0;
   setTimeout(() => {
-    if (state.floorIdx >= TOTAL_FLOORS - 1) {
+    if ((state._matchSessionId || 0) !== vicEpoch) return;
+    if (isFinalFloorWin) {
       showGameOverModal(
         true,
         'Subterranean Ascension Mastered!',
@@ -4596,7 +6525,11 @@ function handleFloorVictory(winLine) {
     }
 
     if (floorData.isBoss) {
-      openBossVictoryChest(floorData);
+      if (state.isEndless && typeof openEndlessBoonModal === 'function') {
+        openEndlessBoonModal(false);
+      } else {
+        openBossVictoryChest(floorData);
+      }
     } else {
       openUndergroundBazaar(totalEarned, speedBonus);
     }
@@ -4604,6 +6537,19 @@ function handleFloorVictory(winLine) {
 }
 
 function handleFloorDefeat(aiWinLine) {
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    const oppSeat = state.duelMode.activeSeat === 0 ? 1 : 0;
+    handleDuelRoundVictory(oppSeat, aiWinLine);
+    return;
+  }
+  if (typeof recordLastWinLineStat === 'function') {
+    recordLastWinLineStat(aiWinLine);
+  }
+  if (typeof resetParadoxRerollAllowance === 'function') {
+    resetParadoxRerollAllowance();
+  }
+  state.intermissionStage = 'none';
+  state.runDefeated = true;
   state.gameOver = true;
   state.busy = true;
   highlightWinningLine(aiWinLine);
@@ -4613,7 +6559,9 @@ function handleFloorDefeat(aiWinLine) {
   const floorData = getFloorConfig(state.floorIdx);
   setStatusBanner(false, `💀 Defeated by ${floorData.boss} on Floor ${floorData.floor}`);
 
+  const defEpoch = state._matchSessionId || 0;
   setTimeout(() => {
+    if ((state._matchSessionId || 0) !== defEpoch) return;
     showGameOverModal(
       false,
       `Outmaneuvered on Floor ${floorData.floor}`,
@@ -4623,6 +6571,10 @@ function handleFloorDefeat(aiWinLine) {
 }
 
 function handleDraw() {
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    handleDuelRoundStalemate();
+    return;
+  }
   const floorData = getFloorConfig(state.floorIdx);
   if (floorData.isBoss && floorData.bossArchetype && floorData.bossArchetype.id === 'sovereign_tesseract') {
     state.board = Array.from({ length: ROWS }, (_, r) =>
@@ -4657,15 +6609,290 @@ function handleDraw() {
     });
     return;
   }
+  state.intermissionStage = 'none';
+  state.runDefeated = true;
   state.gameOver = true;
   state.busy = true;
   sfx.playCurseBuzzer();
   setStatusBanner(false, '⚖️ Cavern Grid Stalemate — Board Full!');
+  const drawEpoch = state._matchSessionId || 0;
   setTimeout(() => {
+    if ((state._matchSessionId || 0) !== drawEpoch) return;
     showGameOverModal(
       false,
       'Subterranean Stalemate',
       'Every playable slot on this cavern topology has been filled without a Connect 4. Retry the floor to break the deadlock!'
     );
   }, 850);
+}
+
+// ============================================================================
+// ASCENSION 1-10 FLOOR RULES, ENDLESS ABYSS AFFIXES & LOOP-SAFETY GUARDRAILS (v67)
+// ============================================================================
+function hasEndlessAffix(affixId) {
+  if (!state || !state.isEndless) return false;
+  const list = Array.isArray(state.activeAbyssalAffixes) && state.activeAbyssalAffixes.length > 0
+    ? state.activeAbyssalAffixes
+    : (Array.isArray(state.endlessAffixes) ? state.endlessAffixes : []);
+  return list.includes(affixId);
+}
+
+function countRemainingWinningLines(board, wrapCols = false) {
+  if (!Array.isArray(board) || board.length === 0) return 0;
+  const cols = board[0].length || COLS;
+  const dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  let count = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < cols; c++) {
+      for (let d = 0; d < dirs.length; d++) {
+        const dr = dirs[d][0];
+        const dc = dirs[d][1];
+        let valid = true;
+        for (let k = 0; k < 4; k++) {
+          const nr = r + dr * k;
+          let nc = c + dc * k;
+          if (wrapCols) {
+            nc = ((nc % cols) + cols) % cols;
+          } else if (nc < 0 || nc >= cols) {
+            valid = false;
+            break;
+          }
+          if (nr < 0 || nr >= ROWS) {
+            valid = false;
+            break;
+          }
+          const cell = board[nr][nc];
+          if (cell === VOID_CELL || cell === STONE || cell === AI) {
+            valid = false;
+            break;
+          }
+        }
+        if (valid) count++;
+      }
+    }
+  }
+  return count;
+}
+
+function applyAscensionFloorStartRules(floorData) {
+  const asc = typeof getAscensionLevel === 'function' ? getAscensionLevel() : 0;
+  state.activeActAffix = null;
+  state.consecutiveBonusTurns = 0;
+  state._cascadeDepth = 0;
+  state.arcaneStaticTriggeredThisTurn = false;
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) return;
+
+  const rng = typeof gameRandom === 'function' ? gameRandom : Math.random;
+
+  // Endless Affix: Gravity Tremor adds 1 symmetric Petrified Stone anchor
+  if (hasEndlessAffix('gravity_tremor')) {
+    const c = Math.floor(COLS / 2);
+    const rr = aiEngine.getAvailableRow(state.board, c);
+    if (rr !== -1) spawnTokenMesh(rr, c, STONE);
+  }
+
+  if (asc <= 0) return;
+
+  // A1: Symmetric neutral Petrified Stone pair on Act 1-4 floors
+  if (asc >= 1 && state.floorIdx < 12) {
+    const mid = Math.floor(COLS / 2);
+    const pairs = [];
+    for (let c = 1; c < mid; c++) {
+      const mirrorC = COLS - 1 - c;
+      if (aiEngine.getAvailableRow(state.board, c) !== -1 && aiEngine.getAvailableRow(state.board, mirrorC) !== -1) {
+        pairs.push([c, mirrorC]);
+      }
+    }
+    if (pairs.length > 0) {
+      const [cL, cR] = pairs[Math.floor(rng() * pairs.length)];
+      const rL = aiEngine.getAvailableRow(state.board, cL);
+      const rR = aiEngine.getAvailableRow(state.board, cR);
+      if (rL !== -1) spawnTokenMesh(rL, cL, STONE);
+      if (rR !== -1) spawnTokenMesh(rR, cR, STONE);
+    }
+  }
+
+  // A2: Starter Dead Weight curse injected once on Floor 1
+  if (asc >= 2 && state.floorIdx === 0 && !state._a2CurseInjected) {
+    state._a2CurseInjected = true;
+    if (typeof addCardToStockpile === 'function') addCardToStockpile('dead_weight');
+    showToast('🪨 Ascension 2: A Dead Weight curse was shuffled into your starter deck!', '💀', 4500);
+  }
+
+  // A4: Pre-Boss Vanguards gain +1 extra Enchanted Slot hazard
+  if (asc >= 4 && floorData && floorData.isPreBoss && state.enchantGrid) {
+    const candidates = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (state.boardMask[r][c] && state.board[r][c] === EMPTY && state.enchantGrid[r][c] === ENCHANT_TYPES.NONE) {
+          candidates.push([r, c]);
+        }
+      }
+    }
+    if (candidates.length > 0) {
+      const [er, ec] = candidates[Math.floor(rng() * candidates.length)];
+      const pool = [ENCHANT_TYPES.GILDED, ENCHANT_TYPES.SPICE, ENCHANT_TYPES.WEB, ENCHANT_TYPES.AMPLIFIER];
+      state.enchantGrid[er][ec] = pool[Math.floor(rng() * pool.length)];
+      rebuildEnchantmentRings();
+    }
+  }
+
+  // A9: Persistent Act-scoped Affix
+  if (asc >= 9) {
+    const actIdx = Math.floor(state.floorIdx / 3) % 5;
+    const actAffixes = ['spore_seep', 'tremor_tax', 'sentinel_vanguard', 'basalt_pillar', 'abyssal_veil'];
+    const affix = actAffixes[actIdx];
+    state.activeActAffix = affix;
+
+    if (affix === 'spore_seep' && state.enchantGrid) {
+      const open = [];
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (state.boardMask[r][c] && state.board[r][c] === EMPTY && state.enchantGrid[r][c] === ENCHANT_TYPES.NONE) {
+            open.push([r, c]);
+          }
+        }
+      }
+      if (open.length > 0) {
+        const [sr, sc] = open[Math.floor(rng() * open.length)];
+        state.enchantGrid[sr][sc] = ENCHANT_TYPES.CURSED_SPORE;
+        rebuildEnchantmentRings();
+      }
+    } else if (affix === 'tremor_tax') {
+      const stabFloor = (floorData && floorData.isEndlessFloor) ? 6 : 5;
+      state.stability = Math.max(stabFloor, state.stability - 1);
+    } else if (affix === 'sentinel_vanguard' || affix === 'abyssal_veil') {
+      const safeCol = [1, COLS - 2, 2, COLS - 3].find((c) => c >= 0 && c < COLS && aiEngine.getAvailableRow(state.board, c) !== -1);
+      if (safeCol !== undefined) {
+        const rr = aiEngine.getAvailableRow(state.board, safeCol);
+        state.board[rr][safeCol] = AI;
+        const preWin = !!aiEngine.findWinningLine(state.board, AI);
+        state.board[rr][safeCol] = EMPTY;
+        if (!preWin) spawnTokenMesh(rr, safeCol, AI);
+      }
+    } else if (affix === 'basalt_pillar') {
+      const centerCol = Math.floor(COLS / 2);
+      const rr = aiEngine.getAvailableRow(state.board, centerCol);
+      if (rr !== -1) spawnTokenMesh(rr, centerCol, STONE);
+    }
+  }
+}
+
+function applyA10CylinderVoidCells() {
+  if ((typeof getAscensionLevel === 'function' ? getAscensionLevel() : 0) < 10) return;
+  if (!state.isCylinderPhase || COLS !== CYLINDER_COLS) return;
+  const lockedCells = [[2, 2], [2, 8]];
+  lockedCells.forEach(([r, c]) => {
+    state.boardMask[r][c] = false;
+    state.board[r][c] = VOID_CELL;
+    if (state.enchantGrid && state.enchantGrid[r]) {
+      state.enchantGrid[r][c] = ENCHANT_TYPES.NONE;
+    }
+  });
+  showToast('🌌 Ascension 10: Sovereign Tesseract locked 2 Void Cells into the Cylinder!', '🕳️', 5000);
+}
+
+function applyEndlessTurnEndAffixes() {
+  if (!state.isEndless || state.gameOver) return;
+
+  // 1. Tectonic Drift (every 4 turns): shift non-void tokens +1 column with stalemate guard
+  if (hasEndlessAffix('tectonic_drift') && state.turnNumber > 0 && state.turnNumber % 4 === 0) {
+    const prevBoard = state.board.map((row) => row.slice());
+    const nextBoard = Array.from({ length: ROWS }, (_, r) =>
+      Array.from({ length: COLS }, (_, c) => (state.boardMask[r][c] ? EMPTY : VOID_CELL))
+    );
+    const wrap = !!state.isCylinderPhase;
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const val = prevBoard[r][c];
+        if (val === EMPTY || val === VOID_CELL) continue;
+        let targetC = c;
+        for (let step = 1; step <= COLS; step++) {
+          const candC = wrap ? ((c + step) % COLS) : (c + step);
+          if (!wrap && candC >= COLS) break;
+          if (state.boardMask[r][candC] && nextBoard[r][candC] === EMPTY) {
+            targetC = candC;
+            break;
+          }
+        }
+        if (nextBoard[r][targetC] === EMPTY) {
+          nextBoard[r][targetC] = val;
+        } else {
+          nextBoard[r][c] = val;
+        }
+      }
+    }
+    state.board = nextBoard;
+    applyBoardGravity();
+    if (countRemainingWinningLines(state.board, wrap) < 4) {
+      state.board = prevBoard;
+      showToast('🌋 Tectonic Drift stabilized (< 4 winning lines would remain)!', '🛡️', 4000);
+    } else {
+      rebuildBoardMeshes();
+      triggerBoardShake(0.24);
+      showToast(
+        wrap ? '🌀 Tectonic Drift rotated Cylinder tokens +1 column!' : '🌋 Tectonic Drift shifted board tokens rightward!',
+        '🌋',
+        4200
+      );
+    }
+  }
+
+  // 2. Twin Crown (every 5 turns): non-lethal AI pressure drop toward center
+  if (hasEndlessAffix('twin_crown') && state.turnNumber > 0 && state.turnNumber % 5 === 0) {
+    const openCols = typeof getPlayableColumns === 'function' ? getPlayableColumns() : [];
+    if (openCols.length > 0) {
+      const center = Math.floor(COLS / 2);
+      openCols.sort((a, b) => Math.abs(a - center) - Math.abs(b - center));
+      let chosenCol = -1;
+      for (const c of openCols) {
+        const r = aiEngine.getAvailableRow(state.board, c);
+        if (r === -1) continue;
+        state.board[r][c] = AI;
+        const causesInstantWin = !!aiEngine.findWinningLine(state.board, AI);
+        state.board[r][c] = EMPTY;
+        if (!causesInstantWin) {
+          chosenCol = c;
+          break;
+        }
+      }
+      if (chosenCol !== -1) {
+        const rr = aiEngine.getAvailableRow(state.board, chosenCol);
+        spawnTokenMesh(rr, chosenCol, AI);
+        showToast(`👑 Twin Crown dropped an AI pressure token in Col ${chosenCol + 1}!`, '👑', 4200);
+      } else {
+        const fallbackC = openCols[0];
+        const rr = aiEngine.getAvailableRow(state.board, fallbackC);
+        if (rr !== -1) {
+          spawnTokenMesh(rr, fallbackC, STONE);
+          showToast(`👑 Twin Crown dropped a Petrified Stone in Col ${fallbackC + 1}!`, '🪨', 4200);
+        }
+      }
+    }
+  }
+}
+
+function tryGrantPlayerBonusTurn(sourceLabel = 'Bonus Turn') {
+  const cap = typeof MAX_CONSECUTIVE_BONUS_TURNS === 'number' ? MAX_CONSECUTIVE_BONUS_TURNS : 2;
+  state.consecutiveBonusTurns = (state.consecutiveBonusTurns || 0) + 1;
+  if (state.consecutiveBonusTurns > cap) {
+    showToast(`⏳ ${sourceLabel} capped (${cap} consecutive bonus turns max)!`, '⏳', 4000);
+    return false;
+  }
+  return true;
+}
+
+function runGuardedCascade(fn) {
+  const cap = typeof MAX_CASCADE_DEPTH === 'number' ? MAX_CASCADE_DEPTH : 8;
+  state._cascadeDepth = (state._cascadeDepth || 0) + 1;
+  if (state._cascadeDepth > cap) {
+    state._cascadeDepth--;
+    return false;
+  }
+  try {
+    fn();
+    return true;
+  } finally {
+    state._cascadeDepth = Math.max(0, (state._cascadeDepth || 1) - 1);
+  }
 }

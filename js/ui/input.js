@@ -3,11 +3,22 @@
 // ============================================================================
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
+const TOUCH_SLOP_PX = 10;
+const CYLINDER_DRAG_SENSITIVITY = 0.0085;
+const POST_SPIN_DROP_LOCK_MS = 150;
+
 let isPointerDownOnBoard = false;
 let downCol = -1;
 let pointerMovedSignificantly = false;
 let downX = 0;
 let downY = 0;
+let lastPointerX = 0;
+let isSpinningCylinder = false;
+let lastCylinderSpinMs = 0;
+
+function isDropLockedByCylinderSpin() {
+  return isSpinningCylinder || (performance.now() - lastCylinderSpinMs) < POST_SPIN_DROP_LOCK_MS;
+}
 
 function isColCurrentlyTargetable(col) {
   if (col < 0 || col >= COLS) return false;
@@ -20,60 +31,117 @@ function isColCurrentlyTargetable(col) {
   return true;
 }
 
+const _reusableHitboxes = [];
+
 function getColumnFromPointerEvent(e) {
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
-  const activeHitboxes = columnHitboxes.filter((hb) => hb && hb.userData && isColCurrentlyTargetable(hb.userData.col));
-  const hits = raycaster.intersectObjects(activeHitboxes);
+  _reusableHitboxes.length = 0;
+  for (let i = 0; i < columnHitboxes.length; i++) {
+    const hb = columnHitboxes[i];
+    if (hb && hb.userData && isColCurrentlyTargetable(hb.userData.col)) {
+      _reusableHitboxes.push(hb);
+    }
+  }
+  const hits = raycaster.intersectObjects(_reusableHitboxes);
   return hits.length > 0 ? hits[0].object.userData.col : -1;
 }
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (state.turn !== PLAYER || state.busy || state.gameOver) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (isAnyBlockingModalOpen() || state.turn !== PLAYER || state.busy || state.gameOver) return;
+  if (typeof isDuelInputLockedForLocalPeer === 'function' && isDuelInputLockedForLocalPeer()) return;
   downX = e.clientX;
   downY = e.clientY;
+  lastPointerX = e.clientX;
   pointerMovedSignificantly = false;
+  isSpinningCylinder = false;
 
   const col = getColumnFromPointerEvent(e);
-  if (col !== -1) {
+  const canOrbitCylinder = Boolean(state.isCylinderPhase && !state.isCylinderLowering);
+  if (col !== -1 || canOrbitCylinder) {
     isPointerDownOnBoard = true;
-    downCol = col;
-    if (userSettings.touchDropMode === 'confirm' && state.previewCol !== col) {
-      updateColumnPreviewVisual(col);
-      downCol = -2;
-    } else {
-      updateColumnPreviewVisual(col);
-    }
+    const alreadyPreviewed = (col !== -1 && state.previewCol === col);
+    downCol = (col === -1) ? -1 : ((userSettings.touchDropMode === 'confirm' && !alreadyPreviewed) ? -2 : col);
+    if (col !== -1) updateColumnPreviewVisual(col);
   } else {
     isPointerDownOnBoard = false;
   }
 });
 
 window.addEventListener('pointermove', (e) => {
-  const dx = e.clientX - downX;
-  const dy = e.clientY - downY;
-  if (Math.abs(dx) + Math.abs(dy) > 10) pointerMovedSignificantly = true;
+  if (isAnyBlockingModalOpen() || state.turn !== PLAYER || state.busy || state.gameOver) return;
+  if (typeof isDuelInputLockedForLocalPeer === 'function' && isDuelInputLockedForLocalPeer()) return;
 
   if (isPointerDownOnBoard) {
+    const dx = e.clientX - downX;
+    const dy = e.clientY - downY;
+    const travelPx = Math.hypot(dx, dy);
+    if (travelPx > TOUCH_SLOP_PX) pointerMovedSignificantly = true;
+
+    const canOrbitCylinder = Boolean(state.isCylinderPhase && !state.isCylinderLowering);
+    if (canOrbitCylinder && !isSpinningCylinder && travelPx > TOUCH_SLOP_PX && Math.abs(dx) > Math.abs(dy)) {
+      isSpinningCylinder = true;
+      downCol = -1;
+    }
+
+    if (isSpinningCylinder) {
+      const deltaX = e.clientX - lastPointerX;
+      lastPointerX = e.clientX;
+      state.cylinderAngle = (state.cylinderAngle || 0) + deltaX * CYLINDER_DRAG_SENSITIVITY;
+      lastCylinderSpinMs = performance.now();
+      return;
+    }
+
+    lastPointerX = e.clientX;
     const col = getColumnFromPointerEvent(e);
-    if (col !== -1) updateColumnPreviewVisual(col);
-  } else if (e.pointerType === 'mouse' && !e.buttons) {
+    if (col !== -1 && col !== state.previewCol) updateColumnPreviewVisual(col);
+  } else if (e.pointerType === 'mouse' && !e.buttons && (e.target === renderer.domElement || e.target === container)) {
     const col = getColumnFromPointerEvent(e);
-    if (col !== -1) updateColumnPreviewVisual(col);
+    if (col !== -1 && col !== state.previewCol) updateColumnPreviewVisual(col);
   }
 });
 
 window.addEventListener('pointerup', (e) => {
   if (!isPointerDownOnBoard) return;
+  const wasSpinning = isSpinningCylinder;
+  const movedBeyondSlop = pointerMovedSignificantly || Math.hypot(e.clientX - downX, e.clientY - downY) > TOUCH_SLOP_PX;
+  const savedDownCol = downCol;
+
   isPointerDownOnBoard = false;
+  isSpinningCylinder = false;
+  downCol = -1;
+  pointerMovedSignificantly = false;
+
+  if (wasSpinning) {
+    lastCylinderSpinMs = performance.now();
+    return;
+  }
+  if (isDropLockedByCylinderSpin()) return;
 
   const releaseCol = getColumnFromPointerEvent(e);
   if (releaseCol === -1) return;
 
-  if (pointerMovedSignificantly || downCol === releaseCol || userSettings.touchDropMode === 'instant') {
+  if (userSettings.touchDropMode === 'instant') {
+    if (!movedBeyondSlop) {
+      commitColumnAction(releaseCol);
+    } else {
+      updateColumnPreviewVisual(releaseCol);
+    }
+  } else if (!movedBeyondSlop && savedDownCol === releaseCol) {
     commitColumnAction(releaseCol);
+  } else {
+    updateColumnPreviewVisual(releaseCol);
   }
+});
+
+window.addEventListener('pointercancel', () => {
+  if (isSpinningCylinder) lastCylinderSpinMs = performance.now();
+  isPointerDownOnBoard = false;
+  isSpinningCylinder = false;
+  downCol = -1;
+  pointerMovedSignificantly = false;
 });
 
 // UI Button Listeners
@@ -125,7 +193,13 @@ const BLOCKING_MODAL_IDS = [
   'settings-modal',
   'difficulty-modal',
   'debug-menu-modal',
-  'info-sheet-modal'
+  'info-sheet-modal',
+  'duel-lobby-modal',
+  'duel-round-modal',
+  'endless-boon-modal',
+  'relic-drawer-sheet',
+  'mobile-run-sheet',
+  'c4-resume-delve-modal'
 ];
 
 function isAnyBlockingModalOpen() {
@@ -133,27 +207,83 @@ function isAnyBlockingModalOpen() {
     const el = document.getElementById(id);
     if (!el) return false;
     if (id === 'intro-sequence-overlay' && el.style.pointerEvents === 'none') return false;
+    if (id === 'tutorial-overlay' && el.style.pointerEvents === 'none') return false;
     return !el.classList.contains('hidden');
   });
 }
 
 window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = document.activeElement ? document.activeElement.tagName : '';
-  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) {
-    return;
-  }
+  const isFormField = (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA');
 
-  // Escape closes Info Sheet / Settings or cancels an armed Card/Reserve selection
   if (e.key === 'Escape') {
+    if (isFormField && document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+      return;
+    }
+    const debugModal = document.getElementById('debug-menu-modal');
+    if (debugModal && !debugModal.classList.contains('hidden')) {
+      if (typeof closeDebugMenuModal === 'function') closeDebugMenuModal();
+      else debugModal.classList.add('hidden');
+      return;
+    }
+    const runSheet = document.getElementById('mobile-run-sheet');
+    if (runSheet && !runSheet.classList.contains('hidden')) {
+      if (typeof closeMobileRunSheet === 'function') closeMobileRunSheet();
+      else runSheet.classList.add('hidden');
+      return;
+    }
+    const relicSheet = document.getElementById('relic-drawer-sheet');
+    if (relicSheet && !relicSheet.classList.contains('hidden')) {
+      if (typeof closeRelicDrawerSheet === 'function') closeRelicDrawerSheet();
+      else relicSheet.classList.add('hidden');
+      return;
+    }
     const infoSheet = document.getElementById('info-sheet-modal');
     if (infoSheet && !infoSheet.classList.contains('hidden')) {
       infoSheet.classList.add('hidden');
+      return;
+    }
+    const tutorialOverlay = document.getElementById('tutorial-overlay');
+    if (tutorialOverlay && !tutorialOverlay.classList.contains('hidden')) {
+      if (typeof finishTutorialSequence === 'function') finishTutorialSequence(false);
+      else tutorialOverlay.classList.add('hidden');
+      return;
+    }
+    const duelLobby = document.getElementById('duel-lobby-modal');
+    if (duelLobby && !duelLobby.classList.contains('hidden')) {
+      if (typeof exitDuelModeToTitle === 'function') exitDuelModeToTitle();
+      else duelLobby.classList.add('hidden');
       return;
     }
     const settingsModal = document.getElementById('settings-modal');
     if (settingsModal && !settingsModal.classList.contains('hidden')) {
       if (typeof closeSettingsModal === 'function') closeSettingsModal();
       else settingsModal.classList.add('hidden');
+      return;
+    }
+    const rouletteModal = document.getElementById('roulette-modal');
+    if (rouletteModal && !rouletteModal.classList.contains('hidden')) {
+      if (typeof closeRouletteModal === 'function') closeRouletteModal();
+      else rouletteModal.classList.add('hidden');
+      return;
+    }
+    const bazaarSwap = document.getElementById('bazaar-swap-prompt');
+    if (bazaarSwap && !bazaarSwap.classList.contains('hidden')) {
+      bazaarSwap.classList.add('hidden');
+      return;
+    }
+    const bossSwap = document.getElementById('boss-relic-swap-prompt');
+    if (bossSwap && !bossSwap.classList.contains('hidden')) {
+      state.pendingBossSwapRelicId = null;
+      bossSwap.classList.add('hidden');
+      return;
+    }
+    const diffModal = document.getElementById('difficulty-modal');
+    const cancelDiffBtn = document.getElementById('cancel-difficulty-modal-btn');
+    if (diffModal && !diffModal.classList.contains('hidden') && cancelDiffBtn && !cancelDiffBtn.classList.contains('hidden')) {
+      cancelDiffBtn.click();
       return;
     }
     if (state.selectedCardIdx !== null || state.selectedReserveIdx !== null || state.previewCol !== -1) {
@@ -163,13 +293,37 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (isFormField) return;
+
+  // Allow Enter / Space to advance non-playable tutorial completion screen
+  if (e.key === 'Enter' || e.key === ' ') {
+    const tutorialOverlay = document.getElementById('tutorial-overlay');
+    if (
+      tutorialOverlay &&
+      !tutorialOverlay.classList.contains('hidden') &&
+      tutorialOverlay.style.pointerEvents !== 'none' &&
+      typeof advanceTutorialStep === 'function'
+    ) {
+      e.preventDefault();
+      advanceTutorialStep();
+      return;
+    }
+  }
+
   if (isAnyBlockingModalOpen() || state.turn !== PLAYER || state.busy || state.gameOver) {
     return;
   }
+  if (typeof isDuelInputLockedForLocalPeer === 'function' && isDuelInputLockedForLocalPeer()) {
+    return;
+  }
 
-  // 1. Number Keys 1-9 (and 0 for Col 10): Aim or Drop in Targetable Column
-  if (e.key >= '1' && e.key <= '9') {
-    const col = parseInt(e.key, 10) - 1;
+  // 1. Number Keys 1-9, 0 (Col 10), - (Col 11), = (Col 12): Aim or Drop in Targetable Column
+  const cylKeyMap = { '0': 9, '-': 10, '=': 11 };
+  const numCol = (e.key >= '1' && e.key <= '9')
+    ? (parseInt(e.key, 10) - 1)
+    : (Object.prototype.hasOwnProperty.call(cylKeyMap, e.key) ? cylKeyMap[e.key] : -1);
+  if (numCol !== -1) {
+    const col = numCol;
     if (col < COLS && isColCurrentlyTargetable(col)) {
       e.preventDefault();
       if (userSettings.touchDropMode === 'instant' || state.previewCol === col) {
@@ -236,7 +390,10 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     const cardId = state.hand[cardIdx];
     const effCost = getEffectiveCardCost(cardId);
-    if (state.mana >= effCost) {
+    const totalInPlay = typeof countTokensInPlay === 'function' ? countTokensInPlay(state.board) : 99;
+    if (cardId === 'sinkhole_chute' && totalInPlay < 3) {
+      showToast(`Subterranean Trapdoor requires at least 3 tokens in play (${totalInPlay}/3)!`, '🕳️');
+    } else if (state.mana >= effCost) {
       toggleSelectCard(cardIdx);
     } else {
       showToast('Not enough Mana crystals!', '⚡');
@@ -244,11 +401,21 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  // 5. Z, X, C, V: Quick-Select Tactical Reserve Tokens 1-4
+  // 5. Z, X, C, V: Quick-Select Tactical Reserve Tokens 1-4 (matching grouped HUD order)
   const reserveHotkeys = ['z', 'x', 'c', 'v'];
-  const resIdx = reserveHotkeys.indexOf(e.key.toLowerCase());
-  if (resIdx !== -1 && resIdx < state.reservePouch.length) {
-    e.preventDefault();
-    toggleSelectReserveToken(resIdx);
+  const resGroupIdx = reserveHotkeys.indexOf(e.key.toLowerCase());
+  if (resGroupIdx !== -1 && Array.isArray(state.reservePouch) && state.reservePouch.length > 0) {
+    const uniqueFirstIndices = [];
+    const seenTypes = new Set();
+    state.reservePouch.forEach((rId, idx) => {
+      if (RESERVE_CATALOG[rId] && !seenTypes.has(rId)) {
+        seenTypes.add(rId);
+        uniqueFirstIndices.push(idx);
+      }
+    });
+    if (resGroupIdx < uniqueFirstIndices.length) {
+      e.preventDefault();
+      toggleSelectReserveToken(uniqueFirstIndices[resGroupIdx]);
+    }
   }
 });

@@ -17,7 +17,7 @@ const BOARD_TOPOLOGIES = [
     desc: 'Outer upper corners are carved away into a tiered pyramid (Cols 1 & 7 height 4–5, Cols 2 & 6 height 5).',
     buildMask: () => {
       const m = createGrid(ROWS, COLS, true);
-      const v = Math.random() < 0.5 ? 2 : 1;
+      const v = (typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5 ? 2 : 1;
       for (let r = ROWS - v; r < ROWS; r++) {
         m[r][0] = false;
         m[r][6] = false;
@@ -36,7 +36,7 @@ const BOARD_TOPOLOGIES = [
     buildMask: () => {
       const m = createGrid(ROWS, COLS, true);
       m[5][3] = false;
-      if (Math.random() < 0.65) m[4][3] = false;
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.65) m[4][3] = false;
       else m[0][3] = false;
       m[5][2] = false;
       m[5][4] = false;
@@ -55,7 +55,7 @@ const BOARD_TOPOLOGIES = [
       m[5][6] = false;
       m[0][1] = false;
       m[0][5] = false;
-      if (Math.random() < 0.5) m[0][3] = false;
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) m[0][3] = false;
       return m;
     }
   },
@@ -89,7 +89,7 @@ const BOARD_TOPOLOGIES = [
       m[5][0] = false;
       m[5][6] = false;
       m[5][3] = false;
-      if (Math.random() < 0.5) {
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) {
         m[5][2] = false;
         m[5][4] = false;
       }
@@ -127,7 +127,7 @@ const BOARD_TOPOLOGIES = [
       m[0][0] = false;
       m[0][6] = false;
       m[0][3] = false;
-      if (Math.random() < 0.5) {
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) {
         m[1][3] = false;
       }
       m[5][2] = false;
@@ -147,7 +147,7 @@ const BOARD_TOPOLOGIES = [
       m[0][4] = false;
       m[5][1] = false;
       m[5][5] = false;
-      if (Math.random() < 0.5) {
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) {
         m[5][0] = false;
         m[5][6] = false;
       } else {
@@ -169,7 +169,7 @@ const BOARD_TOPOLOGIES = [
       m[0][5] = false;
       m[5][0] = false;
       m[5][6] = false;
-      if (Math.random() < 0.5) {
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) {
         m[1][1] = false;
         m[1][5] = false;
       } else {
@@ -191,7 +191,7 @@ const BOARD_TOPOLOGIES = [
       m[5][5] = false;
       m[0][2] = false;
       m[0][4] = false;
-      if (Math.random() < 0.5) {
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) {
         m[4][1] = false;
         m[4][5] = false;
       } else {
@@ -214,7 +214,7 @@ const BOARD_TOPOLOGIES = [
       m[0][4] = false;
       m[5][0] = false;
       m[5][6] = false;
-      if (Math.random() < 0.5) {
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) {
         m[1][3] = false;
       } else {
         m[5][1] = false;
@@ -237,7 +237,7 @@ const BOARD_TOPOLOGIES = [
       m[4][5] = false;
       m[0][2] = false;
       m[0][4] = false;
-      if (Math.random() < 0.5) {
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) {
         m[5][3] = false;
       } else {
         m[0][3] = false;
@@ -261,7 +261,7 @@ const BOARD_TOPOLOGIES = [
       m[0][0] = false;
       m[1][0] = false;
       m[0][1] = false;
-      if (Math.random() < 0.5) {
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) {
         m[0][2] = false;
       } else {
         m[5][4] = false;
@@ -285,7 +285,7 @@ const BOARD_TOPOLOGIES = [
       m[5][0] = false;
       m[4][0] = false;
       m[5][1] = false;
-      if (Math.random() < 0.5) {
+      if ((typeof gameRandom === 'function' ? gameRandom() : Math.random()) < 0.5) {
         m[5][2] = false;
       } else {
         m[0][5] = false;

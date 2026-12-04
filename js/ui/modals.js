@@ -45,6 +45,7 @@ function clearFloorIntroAndModalLocks() {
     gameOverEl.style.opacity = '';
     gameOverEl.style.pointerEvents = '';
   }
+  document.getElementById('endless-boon-modal')?.classList.add('hidden');
 
   if (typeof bgm !== 'undefined' && bgm) {
     bgm.isPausedForLevelIntro = false;
@@ -52,6 +53,9 @@ function clearFloorIntroAndModalLocks() {
   }
 
   if (typeof state !== 'undefined' && state) {
+    state.intermissionStage = 'none';
+    state.runDefeated = false;
+    state.runComplete = false;
     state.gameOver = false;
     state.busy = false;
     state.turn = PLAYER;
@@ -80,15 +84,18 @@ function saveFloorStartCheckpoint() {
     masterDeck: Array.isArray(state.masterDeck) ? [...state.masterDeck] : [],
     reservePouch: Array.isArray(state.reservePouch) ? [...state.reservePouch] : [],
     gambits: Array.isArray(state.gambits) ? [...state.gambits] : [],
+    activeGremlinBountyTax: state.activeGremlinBountyTax || 0,
+    runStats: state.runStats ? JSON.parse(JSON.stringify(state.runStats)) : null,
     nextFloorModifiers: state.nextFloorModifiers
       ? { ...state.nextFloorModifiers }
-      : { bonusMana: 0, bonusStability: 0, bonusEnchantSlots: 0, caveInStones: 0, aiHeadstartTokens: 0 }
+      : { bonusMana: 0, bonusStability: 0, bonusEnchantSlots: 0, caveInStones: 0, aiHeadstartTokens: 0, gremlinBountyTax: 0 }
   };
 }
 
 function restoreFloorStartCheckpoint() {
   if (typeof state === 'undefined' || !state.floorStartSnapshot) return false;
   const snap = state.floorStartSnapshot;
+  state.activeGremlinBountyTax = snap.activeGremlinBountyTax || 0;
   state.floorIdx = snap.floorIdx;
   if (snap.loadoutId) state.loadoutId = snap.loadoutId;
   if (snap.paradoxRoll) state.paradoxRoll = JSON.parse(JSON.stringify(snap.paradoxRoll));
@@ -104,6 +111,9 @@ function restoreFloorStartCheckpoint() {
   state.masterDeck = [...snap.masterDeck];
   state.reservePouch = [...snap.reservePouch];
   state.gambits = [...snap.gambits];
+  if (snap.runStats) {
+    state.runStats = JSON.parse(JSON.stringify(snap.runStats));
+  }
   state.nextFloorModifiers = { ...snap.nextFloorModifiers };
   return true;
 }
@@ -121,10 +131,10 @@ function restoreFloorStartCheckpoint() {
 
     if (state._isRetryingFloor) {
       restoreFloorStartCheckpoint();
-      state._isRetryingFloor = false;
     }
     saveFloorStartCheckpoint();
     const res = origStartFloorMatch.call(this, showIntro);
+    state._isRetryingFloor = false;
 
     if (!showIntro && typeof state !== 'undefined' && state) {
       state.busy = false;
@@ -146,8 +156,17 @@ function updateDifficultyUI() {
 
   const badge = document.getElementById('difficulty-badge');
   if (badge) {
-    badge.innerHTML = diff.shortBadge;
-    badge.className = `px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold tracking-tight border active:scale-95 transition flex items-center gap-1 ${diff.badgeClass}`;
+    if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+      const dm = state.duelMode;
+      badge.innerHTML = dm.connectionMode === 'p2p' ? '📡 P2P Duel' : '⚔️ BO3 Duel';
+      badge.className = 'px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold tracking-tight border border-teal-400/50 bg-teal-950/80 text-teal-200 active:scale-95 transition flex items-center gap-1';
+    } else if (typeof state !== 'undefined' && state && state.runMode === 'daily') {
+      badge.innerHTML = '📅 Daily';
+      badge.className = 'px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold tracking-tight border border-teal-400/50 bg-teal-950/80 text-teal-200 active:scale-95 transition flex items-center gap-1';
+    } else {
+      badge.innerHTML = diff.shortBadge;
+      badge.className = `px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold tracking-tight border active:scale-95 transition flex items-center gap-1 ${diff.badgeClass}`;
+    }
   }
 
   const loadoutBadge = document.getElementById('loadout-badge');
@@ -164,8 +183,8 @@ function updateDifficultyUI() {
 
   const rerollBtn = document.getElementById('reroll-shop-btn');
   if (rerollBtn) {
-    const isFreeSpelunker = typeof state !== 'undefined' && state && state.loadoutId === 'spelunker' && (state.freeRerollsRemaining || 0) > 0;
-    if (isFreeSpelunker) {
+    const hasFreeReroll = typeof state !== 'undefined' && state && (state.freeRerollsRemaining || 0) > 0;
+    if (hasFreeReroll) {
       rerollBtn.innerHTML = `${modalHudIcon('reroll.svg', 'c4-item-icon-sm')} Reroll (FREE!)`;
     } else {
       rerollBtn.innerHTML = `${modalHudIcon('reroll.svg', 'c4-item-icon-sm')} Reroll ($${diff.rerollCost || 4})`;
@@ -270,8 +289,7 @@ function renderLoadoutSelector() {
               ? entry.pillActiveClass
               : 'border-white/10 bg-stone-900/80 text-slate-400 hover:border-white/25 hover:text-slate-200 opacity-80'
           }">
-          <span class="text-lg md:text-2xl leading-none">${entry.icon}</span>
-          <span class="text-[8px] font-display font-bold truncate max-w-full leading-tight">${entry.shortName}</span>
+          <span class="c4-vessel-pill-art leading-none">${entry.icon}</span>
         </button>
       `;
     }).join('');
@@ -354,11 +372,18 @@ function renderLoadoutSelector() {
                 <p class="text-[10px] text-slate-300 leading-snug mt-0.5">${loadout.loreSummary || loadout.lore}</p>
               </div>
             </div>
-            ${kit.isParadox ? `
-              <button type="button" id="reroll-paradox-seed-btn" class="p-2 rounded-xl bg-fuchsia-500/25 hover:bg-fuchsia-500/35 border border-fuchsia-300/60 text-fuchsia-100 text-xs active:scale-95 transition shrink-0" title="Reroll Anomaly Seed">
-                🎲
-              </button>
-            ` : ''}
+            ${kit.isParadox ? (() => {
+              const canReroll = typeof canRerollParadoxSeed === 'function' ? canRerollParadoxSeed() : true;
+              return `
+                <button type="button" id="reroll-paradox-seed-btn" class="px-2.5 py-1.5 rounded-xl border text-xs font-mono-code font-bold active:scale-95 transition shrink-0 ${
+                  canReroll
+                    ? 'bg-fuchsia-500/25 hover:bg-fuchsia-500/35 border-fuchsia-300/60 text-fuchsia-100'
+                    : 'bg-stone-800/80 border-white/15 text-slate-400 opacity-75'
+                }" title="${canReroll ? '1 Free Anomaly Reroll Available' : 'Seed Locked for Current Delve'}">
+                  ${canReroll ? '🎲 1 Free' : '🔒 Locked'}
+                </button>
+              `;
+            })() : ''}
           </div>
 
           <!-- Pure Stat Rating Bars (No exact numbers or delta pills) -->
@@ -473,10 +498,15 @@ function renderLoadoutSelector() {
         `;
       }).join('');
 
+      const canRerollSeed = typeof canRerollParadoxSeed === 'function' ? canRerollParadoxSeed() : true;
       const paradoxRerollHtml = kit.isParadox
         ? `
-          <button type="button" id="reroll-paradox-seed-btn" class="px-2.5 py-1 rounded-xl bg-fuchsia-500/25 hover:bg-fuchsia-500/35 border border-fuchsia-300/60 text-fuchsia-100 font-mono-code font-bold text-[9px] active:scale-95 transition flex items-center gap-1 shrink-0 shadow-md">
-            <span>🎲 Reroll Seed (${kit.seedCode})</span>
+          <button type="button" id="reroll-paradox-seed-btn" class="px-2.5 py-1 rounded-xl border font-mono-code font-bold text-[9px] active:scale-95 transition flex items-center gap-1 shrink-0 shadow-md ${
+            canRerollSeed
+              ? 'bg-fuchsia-500/25 hover:bg-fuchsia-500/35 border-fuchsia-300/60 text-fuchsia-100'
+              : 'bg-stone-800/80 border-white/15 text-slate-400 opacity-75'
+          }">
+            <span>${canRerollSeed ? `🎲 Reroll Seed (${kit.seedCode} • 1 Free)` : `🔒 Seed Locked (${kit.seedCode})`}</span>
           </button>
         `
         : `
@@ -601,8 +631,13 @@ function renderLoadoutSelector() {
 
     document.getElementById('reroll-paradox-seed-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (typeof canRerollParadoxSeed === 'function' && !canRerollParadoxSeed()) {
+        sfx.playHoverTick();
+        showToast('🔒 Anomaly Seed locked! Play a floor to unlock your next seed reroll.', '🎲', 3200);
+        return;
+      }
       if (typeof rollParadoxLoadoutSeed === 'function') {
-        rollParadoxLoadoutSeed();
+        rollParadoxLoadoutSeed(true);
       }
       sfx.playDiceClatter(true);
       triggerHaptic([20, 25]);
@@ -657,15 +692,14 @@ function renderDifficultyCards() {
     const isSelected = state.difficulty === tier.id;
 
     if (simp) {
-      // SIMPLIFIED VIEW: Just title + one-line flavor blurb (zero stat/info pills!)
+      // SIMPLIFIED VIEW (v72): Bold larger title + icon, zero truncated subtext
       return `
         <button type="button" data-tier="${tier.id}"
-          class="diff-select-card w-full text-left px-3 py-2 rounded-2xl border transition-all active:scale-[0.98] ${tier.cardClass} ${isSelected ? 'ring-2 ring-amber-300/90 shadow-md' : 'opacity-75 hover:opacity-100'}">
+          class="diff-select-card diff-select-card-clean w-full text-left px-3.5 py-3 rounded-2xl border transition-all active:scale-[0.98] ${tier.cardClass} ${isSelected ? 'ring-2 ring-amber-300/90 shadow-md' : 'opacity-80 hover:opacity-100'}">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-display font-bold text-xs sm:text-sm text-white flex items-center gap-1.5">${tier.fullBadge}</span>
-            ${isSelected ? `<span class="w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_6px_#fde047] shrink-0"></span>` : ''}
+            <span class="diff-card-title font-display font-bold text-sm sm:text-base text-white flex items-center gap-2.5">${tier.fullBadge}</span>
+            ${isSelected ? `<span class="w-2.5 h-2.5 rounded-full bg-amber-300 shadow-[0_0_8px_#fde047] shrink-0"></span>` : ''}
           </div>
-          <p class="text-[10px] text-slate-300 mt-0.5 leading-snug truncate">${tier.loreDescription || tier.description}</p>
         </button>
       `;
     }
@@ -713,11 +747,65 @@ function renderDifficultyCards() {
         sfx.playHoverTick();
         renderLoadoutSelector();
         renderDifficultyCards();
+        if (typeof renderAscensionStepper === 'function') renderAscensionStepper();
       } else {
         selectDifficultyAndStart(tierId, state.loadoutId);
       }
     });
   });
+}
+
+function syncDifficultyModalDailyAndSeedBar() {
+  const dailySummaryEl = document.getElementById('modal-daily-spec-summary');
+  const seedInputEl = document.getElementById('custom-seed-input');
+  if (dailySummaryEl && typeof getDailyDescentSpec === 'function') {
+    const spec = getDailyDescentSpec();
+    const v = typeof LOADOUT_CATALOG !== 'undefined' ? LOADOUT_CATALOG[spec.loadoutId] : null;
+    const rec = typeof getTodayDailyRecord === 'function' ? getTodayDailyRecord(spec.dateKey) : null;
+    const streak = typeof getDailyStreakStats === 'function' ? getDailyStreakStats(spec.dateKey) : { playStreak: 0 };
+    const statusBadge = rec && rec.completed
+      ? (rec.won ? '✅ Cleared Today' : `💀 Best F${rec.bestFloor}`)
+      : '✨ Unplayed Today';
+    dailySummaryEl.innerHTML = `
+      <span class="text-amber-200 font-bold">${spec.dateKey}</span> •
+      <span class="text-teal-300">${v ? v.shortName : spec.loadoutId}</span> •
+      <span>${spec.mutators.map((m) => m.shortBadge).join(' + ')}</span> •
+      <span class="text-emerald-300">${statusBadge}${streak.playStreak > 0 ? ` (🔥${streak.playStreak}d)` : ''}</span>
+    `;
+  }
+  if (seedInputEl && window._pendingCustomSeedCode) {
+    seedInputEl.value = window._pendingCustomSeedCode;
+    window._pendingCustomSeedCode = '';
+  }
+}
+
+function launchDailyDescentNow(dateKeyOverride = null) {
+  if (typeof getDailyDescentSpec !== 'function') return;
+  const spec = getDailyDescentSpec(dateKeyOverride || getCurrentUtcDateKey());
+  if (typeof runPersistence !== 'undefined' && runPersistence) {
+    runPersistence.clearSavedRun();
+  }
+  document.getElementById('difficulty-modal')?.classList.add('hidden');
+  const introEl = document.getElementById('intro-sequence-overlay');
+  if (introEl) {
+    introEl.style.opacity = '0';
+    introEl.style.pointerEvents = 'none';
+    setTimeout(() => introEl.classList.add('hidden'), 450);
+  }
+  clearFloorIntroAndModalLocks();
+  if (typeof dismissAllActiveNotifications === 'function') dismissAllActiveNotifications();
+  if (typeof bgm !== 'undefined' && bgm) {
+    bgm.hasStartedAfterDifficulty = true;
+    bgm.isPausedForModal = false;
+  }
+  initNewRun({ runMode: 'daily', dailyDateKey: spec.dateKey });
+  startFloorMatch(true);
+  const v = LOADOUT_CATALOG[spec.loadoutId];
+  showToast(
+    `📅 Daily Descent (${spec.dateKey}): ${v ? v.shortName : spec.loadoutId} • ${spec.mutators.map((m) => m.shortBadge).join(' + ')}`,
+    '📅',
+    5200
+  );
 }
 
 function openDifficultyModal(allowCancel = false) {
@@ -732,6 +820,8 @@ function openDifficultyModal(allowCancel = false) {
   }
   renderLoadoutSelector();
   renderDifficultyCards();
+  if (typeof renderAscensionStepper === 'function') renderAscensionStepper();
+  syncDifficultyModalDailyAndSeedBar();
   const cancelBtn = document.getElementById('cancel-difficulty-modal-btn');
   if (cancelBtn) {
     cancelBtn.classList.toggle('hidden', !allowCancel);
@@ -768,12 +858,31 @@ function selectDifficultyAndStart(tierId = state.difficulty, loadoutId = state.l
     bgm.hasStartedAfterDifficulty = true;
     bgm.isPausedForModal = false;
   }
-  initNewRun();
+  const seedInputEl = document.getElementById('custom-seed-input');
+  const typedSeed = (seedInputEl && typeof normalizeSeedCode === 'function')
+    ? normalizeSeedCode(seedInputEl.value)
+    : '';
+  if (typedSeed && typeof isDailySeedString === 'function' && isDailySeedString(typedSeed)) {
+    const dKey = extractDateKeyFromDailySeed(typedSeed);
+    if (seedInputEl) seedInputEl.value = '';
+    launchDailyDescentNow(dKey);
+    return;
+  }
+  const chosenAsc = (state.difficulty === 'HARD' && typeof state.ascensionLevel === 'number')
+    ? state.ascensionLevel
+    : 0;
+  if (typedSeed) {
+    initNewRun({ runMode: 'seeded', seedCode: typedSeed, ascensionLevel: chosenAsc });
+    if (seedInputEl) seedInputEl.value = '';
+  } else {
+    initNewRun({ runMode: 'standard', ascensionLevel: chosenAsc });
+  }
   startFloorMatch(true);
   const diff = getActiveDifficulty();
   const vessel = (typeof getActiveLoadout === 'function') ? getActiveLoadout() : null;
   const vesselLabel = vessel ? `${vessel.name} • ` : '';
-  showToast(`Descent Begun: ${vesselLabel}${diff.fullBadge}`, vessel ? vessel.icon : modalHudIcon('mountain.svg'), 4500);
+  const seedBadge = state.runMode === 'seeded' ? ` • 🌱 ${state.seedCode}` : '';
+  showToast(`Descent Begun: ${vesselLabel}${diff.fullBadge}${seedBadge}`, vessel ? vessel.icon : modalHudIcon('mountain.svg'), 4500);
 }
 
 document.getElementById('loadout-prev-btn')?.addEventListener('click', () => cycleLoadoutSelection(-1));
@@ -781,8 +890,8 @@ document.getElementById('loadout-next-btn')?.addEventListener('click', () => cyc
 document.getElementById('loadout-random-btn')?.addEventListener('click', () => {
   if (typeof LOADOUT_ORDER === 'undefined') return;
   const pick = LOADOUT_ORDER[Math.floor(Math.random() * LOADOUT_ORDER.length)];
-  if (pick === 'paradox' && typeof rollParadoxLoadoutSeed === 'function') {
-    rollParadoxLoadoutSeed();
+  if (pick === 'paradox' && typeof getActiveParadoxRoll === 'function') {
+    getActiveParadoxRoll();
   }
   sfx.playDiceClatter(true);
   selectLoadoutArchetype(pick, false);
@@ -796,6 +905,8 @@ document.getElementById('confirm-loadout-start-btn')?.addEventListener('click', 
 window.addEventListener('keydown', (e) => {
   const diffModal = document.getElementById('difficulty-modal');
   if (!diffModal || diffModal.classList.contains('hidden')) return;
+  const activeTag = document.activeElement ? document.activeElement.tagName : '';
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
   if (e.key === 'ArrowLeft') {
     e.preventDefault();
     cycleLoadoutSelection(-1);
@@ -805,14 +916,38 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+function showActiveDuelRosterSheet() {
+  if (!(typeof isDuelModeActive === 'function' && isDuelModeActive())) return false;
+  const dm = state.duelMode;
+  const formatSeat = (s) => {
+    const v = LOADOUT_CATALOG[s.loadoutId];
+    const rels = s.gambits.map((g) => GAMBIT_CATALOG[g] ? `${GAMBIT_CATALOG[g].icon} ${GAMBIT_CATALOG[g].name}` : g).join(', ') || 'None';
+    return `<div class="p-2.5 rounded-xl bg-stone-950/85 border border-white/10 space-y-1">
+      <div class="font-bold text-amber-200">${s.shortLabel} — ${v ? v.name : s.loadoutId} (${s.wins} Wins)</div>
+      <div class="text-[11px] text-slate-300"><strong>Relics:</strong> ${rels}</div>
+      <div class="text-[11px] text-teal-300"><strong>Deck:</strong> ${s.hand.length} in Hand • ${s.drawPile.length} in Draw Pile</div>
+    </div>`;
+  };
+  showInfoSheetModal({
+    icon: '⚔️',
+    category: `Best-of-3 Draft Duel • Round ${dm.roundNumber}/3`,
+    title: 'Drafted Duelist Loadouts',
+    descHtml: `${formatSeat(dm.seats[0])}<div class="mt-2">${formatSeat(dm.seats[1])}</div>`,
+    statusText: `Active Turn: ${dm.seats[dm.activeSeat].shortLabel} • Seed ${dm.duelSeed}`
+  });
+  return true;
+}
+
 document.getElementById('loadout-badge')?.addEventListener('click', () => {
   sfx.playHoverTick();
+  if (showActiveDuelRosterSheet()) return;
   bgm.pauseForSettings();
   openDifficultyModal(true);
 });
 
 document.getElementById('difficulty-badge')?.addEventListener('click', () => {
   sfx.playHoverTick();
+  if (showActiveDuelRosterSheet()) return;
   bgm.pauseForSettings();
   openDifficultyModal(true);
 });
@@ -844,13 +979,17 @@ function showInfoSheetModal({ icon, category, title, descHtml, statusText, sella
   const statusEl = document.getElementById('sheet-status');
   const sellBtn = document.getElementById('sell-gambit-btn');
 
-  if (iconEl) iconEl.innerHTML = icon;
+  if (iconEl) iconEl.textContent = icon;
   if (catEl) catEl.textContent = category;
-  if (titleEl) titleEl.innerHTML = title;
+  if (titleEl) titleEl.textContent = title;
   if (descEl) descEl.innerHTML = descHtml;
   if (statusEl) statusEl.textContent = statusText;
   if (sellBtn) {
-    const canSell = !!(sellableGambitId && !state.busy && !(typeof window !== 'undefined' && window.tutorialActive));
+    const inBazaar = state.intermissionStage === 'bazaar';
+    const canSell = !!(sellableGambitId && inBazaar && !(typeof window !== 'undefined' && window.tutorialActive));
+    if (canSell && typeof getGambitResaleValue === 'function') {
+      sellBtn.textContent = `Sell Relic (+$${getGambitResaleValue(sellableGambitId)} Gold)`;
+    }
     sellBtn.classList.toggle('hidden', !canSell);
   }
   document.getElementById('info-sheet-modal')?.classList.remove('hidden');
@@ -872,13 +1011,19 @@ function openGambitSheet(gambitId) {
 
 document.getElementById('sell-gambit-btn')?.addEventListener('click', () => {
   if (!activeInspectedGambitId || !state.gambits.includes(activeInspectedGambitId)) return;
+  if (state.intermissionStage !== 'bazaar') {
+    showToast('Relics can only be sold in the Underground Bazaar between floors!', modalHudIcon('coin.svg'));
+    return;
+  }
   const g = GAMBIT_CATALOG[activeInspectedGambitId];
+  const resale = typeof getGambitResaleValue === 'function' ? getGambitResaleValue(activeInspectedGambitId) : 3;
   state.gambits = state.gambits.filter((id) => id !== activeInspectedGambitId);
-  state.gold += 3;
+  state.gold += resale;
   activeInspectedGambitId = null;
   sfx.playCoinDing();
   document.getElementById('info-sheet-modal')?.classList.add('hidden');
-  showToast(`Sold ${g ? g.name : 'Gambit'} for +$3 Gold!`, modalHudIcon('coin.svg'));
+  showToast(`Sold ${g ? g.name : 'Gambit'} for +$${resale} Gold!`, modalHudIcon('coin.svg'));
+  if (typeof renderBazaarStock === 'function') renderBazaarStock();
   updateHUD();
 });
 
@@ -887,8 +1032,13 @@ document.getElementById('boss-info-btn')?.addEventListener('click', () => {
   const floorData = getFloorConfig(state.floorIdx);
   const topo = state.currentTopology || getFloorTopology(state.floorIdx);
   const simp = typeof isSimplifiedView === 'function' ? isSimplifiedView() : true;
-  const bossRuleText = simp && floorData.isBoss && floorData.bossArchetype && floorData.bossArchetype.loreRule
-    ? `${floorData.bossArchetype.loreRule} Score a Connect-4 to shatter each Boss HP heart!`
+  const rawLoreRule = (floorData.isBoss && floorData.bossArchetype && floorData.bossArchetype.loreRule)
+    ? (typeof formatBossRuleWithInterval === 'function'
+        ? formatBossRuleWithInterval(floorData.bossArchetype.loreRule, floorData.bossArchetype)
+        : floorData.bossArchetype.loreRule)
+    : '';
+  const bossRuleText = simp && rawLoreRule
+    ? `${rawLoreRule} Score a Connect-4 to shatter each Boss HP heart!`
     : (simp && !floorData.isBoss
       ? (floorData.isPreBoss
         ? 'An elite vanguard guarding the Boss chamber on a warped cavern board.'
@@ -925,18 +1075,61 @@ document.getElementById('stability-info-btn')?.addEventListener('click', () => {
 
 document.getElementById('milestone-info-btn')?.addEventListener('click', () => {
   sfx.playHoverTick();
+  const esc = typeof escapeHtmlEntities === 'function'
+    ? escapeHtmlEntities
+    : (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    const dm = state.duelMode;
+    const safeDuelSeed = (typeof normalizeSeedCode === 'function' && normalizeSeedCode(dm.duelSeed)) || 'DUEL';
+    showInfoSheetModal({
+      icon: '⚔️',
+      category: 'Best-of-3 PvP Draft Duel',
+      title: `Duel Seed: ${safeDuelSeed}`,
+      descHtml: `
+        <p><strong>Series Format:</strong> First Delver to claim <strong>2 Round Wins</strong> becomes the Subterranean Champion.</p>
+        <p><strong>Score:</strong> 🟡 P1 (${Number(dm.seats[0].wins) || 0}) — (${Number(dm.seats[1].wins) || 0}) P2 🔵 • Round ${Number(dm.roundNumber) || 1} of 3.</p>
+        <p class="pt-1"><button type="button" id="sheet-copy-duel-seed-btn" class="px-2.5 py-1 rounded-lg bg-teal-500/25 border border-teal-400/50 text-teal-200 font-mono-code font-bold text-[10px] active:scale-95">📋 Copy Duel Seed (${esc(safeDuelSeed)})</button></p>
+      `,
+      statusText: dm.connectionMode === 'p2p' ? 'Mode: Serverless P2P Sync' : 'Mode: Local Pass-and-Play'
+    });
+    document.getElementById('sheet-copy-duel-seed-btn')?.addEventListener('click', () => {
+      copyTextToClipboard(safeDuelSeed).then(() => showToast('🌱 Copied Duel Seed!', '🌱'));
+    });
+    return;
+  }
+
+  const safeSeed = esc((typeof normalizeSeedCode === 'function' && normalizeSeedCode(state.seedCode)) || state.seedCode || 'RANDOM');
+  const safeDateKey = esc(state.dailyDateKey || '');
+  const mutObjs = typeof getActiveMutatorObjects === 'function' ? getActiveMutatorObjects() : [];
+  const mutBlock = mutObjs.length > 0
+    ? `<div class="p-2.5 rounded-xl bg-teal-950/55 border border-teal-400/35 space-y-1 mb-2">
+         <div class="text-[10px] font-mono-code uppercase text-teal-300 font-bold">📅 Active Daily Mutators (${safeDateKey})</div>
+         ${mutObjs.map((m) => `<p><strong>${m.icon} ${esc(m.name)}:</strong> ${esc(typeof getMutatorDisplayDesc === 'function' ? getMutatorDisplayDesc(m) : m.desc)}</p>`).join('')}
+       </div>`
+    : '';
+  const seedCopyBlock = `<div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-stone-950/90 border border-amber-400/30 mb-2">
+      <span class="font-mono-code text-[11px] text-amber-200">🌱 Seed: <strong>${safeSeed}</strong></span>
+      <button type="button" id="sheet-copy-seed-link-btn" class="px-2 py-1 rounded-lg bg-amber-500/25 border border-amber-400/50 text-amber-200 font-mono-code font-bold text-[10px] active:scale-95">📋 Copy Link</button>
+    </div>`;
+
   showInfoSheetModal({
     icon: modalHudIcon('trophy.svg'),
-    category: '15-Floor / 5-Act Ascension Progression',
-    title: 'Boss Milestone Power Spikes',
+    category: state.runMode === 'daily' ? `UTC Daily Descent • ${state.dailyDateKey}` : 'Seeded Run & 5-Act Milestones',
+    title: state.runMode === 'daily' ? 'Daily Mutators & Milestones' : 'Run Seed & Boss Milestones',
     descHtml: `
+      ${seedCopyBlock}
+      ${mutBlock}
       <p><strong>Floor 3 Boss Clear (Act I):</strong> Unlocks <strong>Tier 2 Shop Wares</strong>, +1 Max Mana, +1 Hand Size, Reserve Pouch (+1 Heavy Anvil), &amp; 1 free Boss Relic.</p>
       <p><strong>Floor 6 Boss Clear (Act II):</strong> Unlocks <strong>Tier 3 Shop Wares</strong>, +1 Max Mana, +1 Hand Size, +1 Brood Spider Egg Token, expands to 3 Relic Slots, &amp; 1 free Boss Relic.</p>
       <p><strong>Floor 9 Boss Clear (Act III):</strong> Unlocks <strong>Tier 4 Shop Wares</strong>, +1 Max Mana, +1 Dwarven Nitro Cask, expands to 4 Relic Slots, &amp; 1 free Boss Relic.</p>
       <p><strong>Floor 12 Boss Clear (Act IV • 4❤️):</strong> Unlocks <strong>Tier 5 Sovereign Wares</strong>, +1 Max Mana, +1 Golden Midas Eye, expands to 5 Relic Slots, &amp; 1 free Boss Relic.</p>
       <p><strong>Floor 15 Final Boss Clear (Act V • 5❤️ 4-Board Tesseract):</strong> Complete Subterranean Ascension Mastery!</p>
     `,
-    statusText: `Current Progress: Floor ${state.floorIdx + 1} of ${TOTAL_FLOORS} (Shop Tier ${getMaxAllowedShopTier()}/5)`
+    statusText: `Floor ${state.floorIdx + 1}/${TOTAL_FLOORS} • Shop Tier ${getMaxAllowedShopTier()}/5`
+  });
+  document.getElementById('sheet-copy-seed-link-btn')?.addEventListener('click', () => {
+    copyTextToClipboard(buildSeedChallengeUrl()).then(() => showToast('🔗 Seed Challenge Link Copied!', '🌱'));
   });
 });
 
@@ -1357,20 +1550,24 @@ function openBossVictoryChest(floorData) {
     state.reservePouch.push('midas_eye');
   }
 
+  if (typeof reseedForStage === 'function') {
+    reseedForStage(`bosschest:${state.floorIdx}`);
+  }
   const maxTier = getMaxAllowedShopTier();
   const eligibleIds = Object.keys(GAMBIT_CATALOG)
     .filter((id) => !state.gambits.includes(id) && getExplicitItemTier(GAMBIT_CATALOG[id], 1) <= maxTier);
-  const topTierPool = eligibleIds
-    .filter((id) => getExplicitItemTier(GAMBIT_CATALOG[id], 1) === maxTier)
-    .sort(() => Math.random() - 0.5);
-  const lowerTierPool = eligibleIds
-    .filter((id) => getExplicitItemTier(GAMBIT_CATALOG[id], 1) < maxTier)
-    .sort(() => Math.random() - 0.5);
+  const shuf = typeof seededShuffleArray === 'function' ? seededShuffleArray : shuffle;
+  const topTierPool = shuf(eligibleIds.filter((id) => getExplicitItemTier(GAMBIT_CATALOG[id], 1) === maxTier));
+  const lowerTierPool = shuf(eligibleIds.filter((id) => getExplicitItemTier(GAMBIT_CATALOG[id], 1) < maxTier));
   state.bossRelicChoices = [...topTierPool, ...lowerTierPool].slice(0, 3);
 
+  state.intermissionStage = 'boss_chest';
   renderBossVictoryChest();
   updateHUD();
   document.getElementById('boss-chest-modal')?.classList.remove('hidden');
+  if (typeof runPersistence !== 'undefined' && runPersistence && typeof runPersistence.saveRun === 'function') {
+    runPersistence.saveRun();
+  }
 }
 
 function renderBazaarEquippedGambits() {
@@ -1391,7 +1588,9 @@ function renderBazaarEquippedGambits() {
       expandBtn.textContent = 'Max Sockets';
       expandBtn.className = 'px-2 py-0.5 rounded-lg bg-stone-800 text-slate-500 font-mono-code text-[9px] pointer-events-none';
     } else {
-      const sCost = getActiveDifficulty().slotExpandCost || 8;
+      const sCost = typeof getRelicSocketUpgradeCost === 'function'
+        ? getRelicSocketUpgradeCost()
+        : (getActiveDifficulty().slotExpandCost || 8);
       const canExpand = state.gold >= sCost;
       expandBtn.textContent = `+Socket ($${sCost})`;
       expandBtn.className = `px-2 py-0.5 rounded-lg border font-mono-code text-[9px] font-bold active:scale-95 ${
@@ -1405,26 +1604,50 @@ function renderBazaarEquippedGambits() {
   strip.innerHTML = '';
 
   if (simp) {
-    // SIMPLIFIED VIEW: Render equipped Relics as just icons + empty socket outlines (tap icon to sell for +$3)
+    // SIMPLIFIED VIEW: 2-tap sell confirmation so an accidental tap never deletes an equipped Relic!
     for (let i = 0; i < state.maxGambitSlots; i++) {
       const gId = state.gambits[i];
       const g = gId ? GAMBIT_CATALOG[gId] : null;
       if (g) {
+        const resale = typeof getGambitResaleValue === 'function' ? getGambitResaleValue(gId) : 3;
+        const isArmed = state._armedSellGambitId === gId;
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.title = `${g.name} — Tap to sell for +$3 Gold`;
-        btn.className = 'relative w-9 h-9 md:w-10 md:h-10 rounded-xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-center text-lg md:text-xl shrink-0 active:scale-95 transition';
+        btn.title = isArmed
+          ? `Tap again to confirm selling ${g.name} for +$${resale} Gold`
+          : `${g.name} — Tap twice to sell for +$${resale} Gold`;
+        btn.className = isArmed
+          ? 'relative w-9 h-9 md:w-10 md:h-10 rounded-xl bg-rose-500/30 border-2 border-rose-400 ring-2 ring-rose-400/50 flex items-center justify-center text-lg md:text-xl shrink-0 active:scale-95 transition animate-pulse'
+          : 'relative w-9 h-9 md:w-10 md:h-10 rounded-xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-center text-lg md:text-xl shrink-0 active:scale-95 transition';
         btn.innerHTML = `
           <span>${g.icon}</span>
-          <span class="absolute -bottom-1 -right-1 px-1 rounded-full bg-rose-950 border border-rose-400/60 font-mono-code font-bold text-[7px] text-rose-200 leading-tight">+$3</span>
+          <span class="absolute -bottom-1 -right-1 px-1 rounded-full ${
+            isArmed ? 'bg-rose-500 text-white border-white/60' : 'bg-rose-950 text-rose-200 border-rose-400/60'
+          } border font-mono-code font-bold text-[7px] leading-tight">${isArmed ? 'SELL?' : `+$${resale}`}</span>
         `;
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           ensureValidGold();
+          if (state._armedSellGambitId !== gId) {
+            state._armedSellGambitId = gId;
+            if (state._armedSellTimer) clearTimeout(state._armedSellTimer);
+            state._armedSellTimer = setTimeout(() => {
+              if (state._armedSellGambitId === gId) {
+                state._armedSellGambitId = null;
+                renderBazaarEquippedGambits();
+              }
+            }, 4000);
+            sfx.playHoverTick();
+            showToast(`Tap ${g.name} again to confirm selling (+$${resale} Gold)`, g.icon, 2600);
+            renderBazaarEquippedGambits();
+            return;
+          }
+          state._armedSellGambitId = null;
+          if (state._armedSellTimer) clearTimeout(state._armedSellTimer);
           state.gambits = state.gambits.filter((id) => id !== gId);
-          state.gold += 3;
+          state.gold += resale;
           sfx.playCoinDing();
-          showToast(`Sold ${g.name} (+$3)`, modalHudIcon('coin.svg'));
+          showToast(`Sold ${g.name} (+$${resale})`, modalHudIcon('coin.svg'));
           document.getElementById('bazaar-swap-prompt')?.classList.add('hidden');
           renderBazaarStock();
           updateHUD();
@@ -1448,20 +1671,22 @@ function renderBazaarEquippedGambits() {
   state.gambits.forEach((gId) => {
     const g = GAMBIT_CATALOG[gId];
     if (!g) return;
+    const resale = typeof getGambitResaleValue === 'function' ? getGambitResaleValue(gId) : 3;
     const pill = document.createElement('div');
     pill.className = 'px-2 py-1 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center gap-1.5 shrink-0';
     pill.innerHTML = `
       <span class="text-xs">${g.icon}</span>
       <span class="text-[10px] font-medium text-amber-100">${g.name.split(' ')[0]}</span>
-      <button type="button" class="px-1.5 py-0.5 rounded bg-rose-500/30 border border-rose-400/40 text-[9px] font-mono-code font-bold text-rose-200 active:scale-95">Sell +$3</button>
+      <button type="button" class="px-1.5 py-0.5 rounded bg-rose-500/30 border border-rose-400/40 text-[9px] font-mono-code font-bold text-rose-200 active:scale-95">Sell +$${resale}</button>
     `;
     pill.querySelector('button')?.addEventListener('click', (e) => {
       e.stopPropagation();
       ensureValidGold();
+      state._armedSellGambitId = null;
       state.gambits = state.gambits.filter((id) => id !== gId);
-      state.gold += 3;
+      state.gold += resale;
       sfx.playCoinDing();
-      showToast(`Sold ${g.name} for +$3 Gold!`, modalHudIcon('coin.svg'));
+      showToast(`Sold ${g.name} for +$${resale} Gold!`, modalHudIcon('coin.svg'));
       document.getElementById('bazaar-swap-prompt')?.classList.add('hidden');
       renderBazaarStock();
       updateHUD();
@@ -1486,14 +1711,16 @@ function openBazaarGambitSwapPrompt(shopIdx) {
   }
   if (descEl) {
     descEl.textContent = simp
-      ? 'Sockets full—trade in an equipped relic (+$3) or carve a new socket:'
-      : `Your Gambit slots are full (${state.gambits.length}/${state.maxGambitSlots}). Swap out an equipped Gambit (adds +$3 resale value toward this purchase!) or expand your slots:`;
+      ? 'Sockets full—trade in an equipped relic or carve a new socket:'
+      : `Your Gambit slots are full (${state.gambits.length}/${state.maxGambitSlots}). Swap out an equipped Gambit (applies its resale value toward this purchase!) or expand your slots:`;
   }
 
   optionsEl.innerHTML = '';
 
   if (state.maxGambitSlots < 5) {
-    const slotPrice = getActiveDifficulty().slotExpandCost || 8;
+    const slotPrice = typeof getRelicSocketUpgradeCost === 'function'
+      ? getRelicSocketUpgradeCost()
+      : (getActiveDifficulty().slotExpandCost || 8);
     const bundleCost = item.price + slotPrice;
     const canAffordBundle = state.gold >= bundleCost;
     const bundleBtn = document.createElement('button');
@@ -1533,8 +1760,9 @@ function openBazaarGambitSwapPrompt(shopIdx) {
   state.gambits.forEach((gId) => {
     const g = GAMBIT_CATALOG[gId];
     if (!g) return;
-    const netCost = Math.max(0, item.price - 3);
-    const canAffordSwap = (state.gold + 3) >= item.price;
+    const resale = typeof getGambitResaleValue === 'function' ? getGambitResaleValue(gId) : 3;
+    const netCost = Math.max(0, item.price - resale);
+    const canAffordSwap = (state.gold + resale) >= item.price;
     const swapBtn = document.createElement('button');
     swapBtn.type = 'button';
     swapBtn.className = `p-2 rounded-xl border flex items-center justify-between text-left text-xs transition ${
@@ -1545,7 +1773,7 @@ function openBazaarGambitSwapPrompt(shopIdx) {
     swapBtn.innerHTML = `
       <div class="flex items-center gap-2 min-w-0">
         <span>🔄</span>
-        <span class="truncate">Trade <strong>${g.icon} ${g.name}</strong></span>
+        <span class="truncate">Trade <strong>${g.icon} ${g.name}</strong> (+$${resale})</span>
       </div>
       <span class="px-2 py-0.5 rounded bg-amber-400 text-stone-950 font-mono-code font-bold text-[10px] shrink-0">$${netCost}</span>
     `;
@@ -1554,7 +1782,7 @@ function openBazaarGambitSwapPrompt(shopIdx) {
         showToast(`Need $${netCost} Gold after trade-in!`, modalHudIcon('coin.svg'));
         return;
       }
-      state.gold = state.gold + 3 - item.price;
+      state.gold = state.gold + resale - item.price;
       const replaceIdx = state.gambits.indexOf(gId);
       if (replaceIdx !== -1) state.gambits[replaceIdx] = item.id;
       else state.gambits.push(item.id);
@@ -1589,12 +1817,19 @@ function renderBazaarStock() {
     const baseReward = floorData.isBoss ? 7 : 3;
     const totalEarned = state.pendingVictoryPayout.totalEarned || baseReward;
     const speedBonus = state.pendingVictoryPayout.speedBonus || 0;
+    const overkillBonus = state.pendingVictoryPayout.overkillBonus || 0;
+    const gremlinTaxDeducted = state.pendingVictoryPayout.gremlinTaxDeducted || 0;
     if (payoutLbl) {
-      payoutLbl.textContent = simp ? 'Floor Bounty:' : 'Floor Clear + Stability Speed Bonus:';
+      payoutLbl.textContent = simp
+        ? (gremlinTaxDeducted > 0 ? 'Floor Bounty (Taxed):' : (overkillBonus > 0 ? 'Floor + Overkill Bounty:' : 'Floor Bounty:'))
+        : 'Floor Bounty Breakdown:';
     }
+    const parts = [`$${baseReward} Base`, `$${speedBonus} Speed`];
+    if (overkillBonus > 0) parts.push(`+$${overkillBonus} Overkill`);
+    if (gremlinTaxDeducted > 0) parts.push(`-$${gremlinTaxDeducted} Gremlin Lien`);
     payoutEl.textContent = simp
-      ? `+$${totalEarned}`
-      : `+$${totalEarned} ($${baseReward} Base + $${speedBonus} Speed)`;
+      ? `+$${totalEarned}${gremlinTaxDeducted > 0 ? ` (-$${gremlinTaxDeducted}👺)` : ''}`
+      : `+$${totalEarned} (${parts.join(' • ')})`;
   }
 
   const riskBadge = document.getElementById('roulette-risk-badge');
@@ -1610,20 +1845,28 @@ function renderBazaarStock() {
   if (!listEl) return;
 
   listEl.innerHTML = '';
+  const maxEquippedResale = state.gambits.reduce((best, gId) => {
+    const r = typeof getGambitResaleValue === 'function' ? getGambitResaleValue(gId) : 3;
+    return Math.max(best, r);
+  }, 0);
+
   state.shopItems.forEach((item, idx) => {
+    if (item.type === 'gambit_slot_upgrade' && state.maxGambitSlots >= 5) {
+      item.bought = true;
+    }
     const isUnavailable = !!item.bought;
     const isGambitFull = item.type === 'gambit' && state.gambits.length >= state.maxGambitSlots;
     const canAffordDirect = state.gold >= item.price && !isUnavailable;
-    const canAffordTradeIn = isGambitFull && (state.gold + 3) >= item.price && !isUnavailable;
+    const canAffordTradeIn = isGambitFull && (state.gold + maxEquippedResale) >= item.price && !isUnavailable;
     const isInteractive = !isUnavailable && (canAffordDirect || canAffordTradeIn);
 
     let badgeLabel = `$${item.price}`;
     if (item.bought) {
       badgeLabel = 'SOLD';
     } else if (isGambitFull && !simp) {
-      badgeLabel = canAffordDirect ? `$${item.price} (Swap/Slot)` : `Swap ($${Math.max(0, item.price - 3)})`;
+      badgeLabel = canAffordDirect ? `$${item.price} (Swap/Slot)` : `Swap ($${Math.max(0, item.price - maxEquippedResale)}+)`;
     } else if (isGambitFull && simp) {
-      badgeLabel = canAffordDirect ? `$${item.price}` : `$${Math.max(0, item.price - 3)}↻`;
+      badgeLabel = canAffordDirect ? `$${item.price}` : `$${Math.max(0, item.price - maxEquippedResale)}↻`;
     }
 
     const row = document.createElement('button');
@@ -1716,14 +1959,30 @@ function renderBazaarStock() {
     row.addEventListener('click', () => buyBazaarItem(idx));
     listEl.appendChild(row);
   });
+
+  if (
+    typeof state !== 'undefined' &&
+    state &&
+    state.intermissionStage === 'bazaar' &&
+    typeof runPersistence !== 'undefined' &&
+    runPersistence &&
+    typeof runPersistence.saveRun === 'function'
+  ) {
+    runPersistence.saveRun();
+  }
 }
 
 function generateBazaarStock() {
+  if (typeof reseedForStage === 'function') {
+    reseedForStage(`bazaar:${state.floorIdx}:rr:${state.bazaarRerollCountThisFloor || 0}`);
+  }
   const items = [];
   updateDifficultyUI();
 
   const maxTier = getMaxAllowedShopTier();
   const isTierAllowed = (tier) => tier >= 1 && tier <= maxTier;
+  const cardMutDiscount = (typeof hasRunMutator === 'function' && hasRunMutator('high_roller_pit')) ? 1 : 0;
+  const bRng = typeof gameRandom === 'function' ? gameRandom : Math.random;
 
   const pickTieredId = (catalog, filterFn, defaultTier = 1, preferMaxTierWeight = 0.68) => {
     const allAllowed = Object.keys(catalog).filter((id) => {
@@ -1734,8 +1993,8 @@ function generateBazaarStock() {
     if (allAllowed.length === 0) return null;
 
     const topTierMatches = allAllowed.filter((id) => getExplicitItemTier(catalog[id], defaultTier) === maxTier);
-    const pool = (topTierMatches.length > 0 && Math.random() < preferMaxTierWeight) ? topTierMatches : allAllowed;
-    return pool[Math.floor(Math.random() * pool.length)];
+    const pool = (topTierMatches.length > 0 && bRng() < preferMaxTierWeight) ? topTierMatches : allAllowed;
+    return pool[Math.floor(bRng() * pool.length)];
   };
 
   // Slot 1: Primary Arcane Card (excludes starterOnly cards: pebble & oracle_peek)
@@ -1765,7 +2024,7 @@ function generateBazaarStock() {
       desc: card.desc,
       loreDesc: card.loreDesc || card.desc,
       shopWhisper: card.shopWhisper || card.loreDesc || card.desc,
-      price: getScaledPrice(card.price),
+      price: Math.max(1, getScaledPrice(card.price) - cardMutDiscount),
       bought: false
     });
   }
@@ -1797,7 +2056,50 @@ function generateBazaarStock() {
       desc: card2.desc,
       loreDesc: card2.loreDesc || card2.desc,
       shopWhisper: card2.shopWhisper || card2.loreDesc || card2.desc,
-      price: getScaledPrice(card2.price),
+      price: Math.max(1, getScaledPrice(card2.price) - cardMutDiscount),
+      bought: false
+    });
+  }
+
+  // Slot 3: Tertiary Arcane Card (prevents shop dilution across the expanded 62-card arsenal)
+  let tertiaryCardId = pickTieredId(
+    CARD_CATALOG,
+    (id, c, t) =>
+      t > 0 &&
+      !c.starterOnly &&
+      !isStackableCurseCard(id) &&
+      id !== primaryCardId &&
+      id !== secondaryCardId &&
+      !playerOwnsCard(id),
+    1,
+    0.55
+  );
+  if (!tertiaryCardId) {
+    tertiaryCardId = pickTieredId(
+      CARD_CATALOG,
+      (id, c, t) =>
+        t > 0 &&
+        !c.starterOnly &&
+        !isStackableCurseCard(id) &&
+        id !== primaryCardId &&
+        id !== secondaryCardId,
+      1,
+      0.55
+    );
+  }
+  if (tertiaryCardId) {
+    const card3 = CARD_CATALOG[tertiaryCardId];
+    items.push({
+      type: 'card',
+      id: card3.id,
+      tier: getExplicitItemTier(card3, 1),
+      name: `Card: ${card3.name}`,
+      cleanName: card3.name,
+      icon: card3.icon,
+      desc: card3.desc,
+      loreDesc: card3.loreDesc || card3.desc,
+      shopWhisper: card3.shopWhisper || card3.loreDesc || card3.desc,
+      price: Math.max(1, getScaledPrice(card3.price) - cardMutDiscount),
       bought: false
     });
   }
@@ -1879,8 +2181,11 @@ function generateBazaarStock() {
     }
   }
 
-  // Slot 5: Permanent Vessel / Cavern Upgrade
+  // Slot 5: Permanent Vessel / Cavern Upgrade (aligned with header +Socket upgrade cost)
   if (state.maxGambitSlots < 5 && state.floorIdx >= 1) {
+    const unifiedSocketPrice = typeof getRelicSocketUpgradeCost === 'function'
+      ? getRelicSocketUpgradeCost()
+      : getScaledPrice(8);
     items.push({
       type: 'gambit_slot_upgrade',
       id: 'slot_plus',
@@ -1891,7 +2196,7 @@ function generateBazaarStock() {
       desc: `Permanently expands your active Gambit Relic capacity from ${state.maxGambitSlots} to ${state.maxGambitSlots + 1} slots!`,
       loreDesc: '“Hollowed obsidian socket.” Carves room to carry one additional Gambit Relic at a time.',
       shopWhisper: '“Hollowed obsidian socket.”',
-      price: getScaledPrice(6),
+      price: unifiedSocketPrice,
       bought: false
     });
   } else {
@@ -1952,12 +2257,29 @@ function buyBazaarItem(idx) {
 
 function openUndergroundBazaar(totalEarned, speedBonus) {
   ensureValidGold();
+  state.intermissionStage = 'bazaar';
+  state._armedSellGambitId = null;
   state.rouletteSpinsThisFloor = 0;
-  state.pendingVictoryPayout = { totalEarned, speedBonus };
+  if (typeof hasGambit === 'function' && hasGambit('smuggler_dice')) {
+    state.freeRerollsRemaining = Math.max(1, state.freeRerollsRemaining || 0);
+  }
+  const prevOverkillBonus = (state.pendingVictoryPayout && state.pendingVictoryPayout.overkillBonus) || 0;
+  const prevOverkillLabel = (state.pendingVictoryPayout && state.pendingVictoryPayout.overkillLabel) || '';
+  const prevGremlinTax = (state.pendingVictoryPayout && state.pendingVictoryPayout.gremlinTaxDeducted) || 0;
+  state.pendingVictoryPayout = {
+    totalEarned,
+    speedBonus,
+    overkillBonus: prevOverkillBonus,
+    overkillLabel: prevOverkillLabel,
+    gremlinTaxDeducted: prevGremlinTax
+  };
   document.getElementById('bazaar-swap-prompt')?.classList.add('hidden');
   updateRouletteButtonsUI();
   generateBazaarStock();
   document.getElementById('bazaar-modal')?.classList.remove('hidden');
+  if (typeof runPersistence !== 'undefined' && runPersistence && typeof runPersistence.saveRun === 'function') {
+    runPersistence.saveRun();
+  }
 }
 
 function closeRouletteModal() {
@@ -1981,23 +2303,24 @@ document.getElementById('done-roulette-btn')?.addEventListener('click', closeRou
 
 document.getElementById('reroll-shop-btn')?.addEventListener('click', () => {
   ensureValidGold();
-  const isFreeSpelunker = state.loadoutId === 'spelunker' && (state.freeRerollsRemaining || 0) > 0;
-  const cost = isFreeSpelunker ? 0 : (getActiveDifficulty().rerollCost || 4);
+  const hasFreeReroll = (state.freeRerollsRemaining || 0) > 0;
+  const cost = hasFreeReroll ? 0 : (getActiveDifficulty().rerollCost || 4);
   if (state.gold < cost) {
     showToast(`Need $${cost} Gold to reroll!`, modalHudIcon('coin.svg'));
     return;
   }
   state.gold -= cost;
-  if (isFreeSpelunker) {
+  if (hasFreeReroll) {
     state.freeRerollsRemaining = Math.max(0, (state.freeRerollsRemaining || 0) - 1);
   }
+  state.bazaarRerollCountThisFloor = (state.bazaarRerollCountThisFloor || 0) + 1;
   document.getElementById('bazaar-swap-prompt')?.classList.add('hidden');
   sfx.playHoverTick();
   generateBazaarStock();
   updateHUD();
   showToast(
-    isFreeSpelunker
-      ? "🧭 Explorer's Equilibrium: Used Free Act Bazaar Reroll!"
+    hasFreeReroll
+      ? "🧭 Used Free Underground Bazaar Reroll!"
       : 'Rerolled Underground Bazaar stock!',
     modalHudIcon('reroll.svg')
   );
@@ -2009,7 +2332,9 @@ document.getElementById('bazaar-expand-slot-btn')?.addEventListener('click', () 
     showToast('Already at maximum 5 Gambit Slots!', modalHudIcon('chest.svg'));
     return;
   }
-  const slotCost = getActiveDifficulty().slotExpandCost || 8;
+  const slotCost = typeof getRelicSocketUpgradeCost === 'function'
+    ? getRelicSocketUpgradeCost()
+    : (getActiveDifficulty().slotExpandCost || 8);
   if (state.gold < slotCost) {
     showToast(`Need $${slotCost} Gold to unlock +1 Gambit Slot!`, modalHudIcon('coin.svg'));
     return;
@@ -2035,7 +2360,14 @@ document.getElementById('boss-swap-cancel')?.addEventListener('click', () => {
 document.getElementById('next-floor-btn')?.addEventListener('click', () => {
   document.getElementById('bazaar-modal')?.classList.add('hidden');
   clearFloorIntroAndModalLocks();
-  state.floorIdx = Math.min(TOTAL_FLOORS - 1, state.floorIdx + 1);
+  state.floorIdx = state.isEndless ? (state.floorIdx + 1) : Math.min(TOTAL_FLOORS - 1, state.floorIdx + 1);
+  if (state.isEndless) {
+    const nextCycle = Math.floor((state.floorIdx - TOTAL_FLOORS) / 3) + 1;
+    if (nextCycle !== state.endlessCycle) {
+      state.endlessCycle = nextCycle;
+      if (typeof rollEndlessCycleAffixes === 'function') rollEndlessCycleAffixes(nextCycle, state.seedCode);
+    }
+  }
   startFloorMatch(true);
 });
 
@@ -2056,11 +2388,62 @@ function showGameOverModal(isWin, heading, body) {
   const headingEl = document.getElementById('gameover-heading');
   const bodyEl = document.getElementById('gameover-body');
   const modalEl = document.getElementById('gameover-modal');
+  const retryBtn = document.getElementById('retry-floor-btn');
+  const newBtn = document.getElementById('new-ascension-btn');
+
+  const inDuel = typeof isDuelModeActive === 'function' && isDuelModeActive();
+
+  // Lock in Floor 15 Victory & Ascension unlock before presenting Endless Abyss option
+  if (isWin && !inDuel && !state.isEndless && typeof recordAscensionVictory === 'function') {
+    const unlocked = recordAscensionVictory(state.loadoutId, state.ascensionLevel, state.floorIdx + 1);
+    if (unlocked && typeof showToast === 'function') {
+      showToast(`🌋 Ascension ${unlocked} Unlocked!`, '🌋', 4200);
+    }
+  } else if (!isWin && state.isEndless && typeof recordAscensionVictory === 'function') {
+    recordAscensionVictory(state.loadoutId, state.ascensionLevel, state.floorIdx + 1);
+  }
+
+  const endlessBtn = document.getElementById('descend-endless-btn');
+  if (endlessBtn) {
+    const canDescend = !!(isWin && !state.isEndless && !inDuel && state.runMode !== 'daily' && (state.floorIdx + 1) >= TOTAL_FLOORS);
+    endlessBtn.classList.toggle('hidden', !canDescend);
+  }
 
   if (emojiEl) emojiEl.textContent = isWin ? '🏆' : '💀';
-  if (tagEl) tagEl.textContent = isWin ? 'ASCENSION COMPLETE' : `FLOOR ${state.floorIdx + 1} DEFEAT`;
+  if (tagEl) {
+    if (inDuel) {
+      tagEl.textContent = 'DRAFT DUEL CHAMPION';
+    } else if (state.runMode === 'daily') {
+      tagEl.textContent = state.dailyPracticeUnranked
+        ? (isWin ? `DAILY PRACTICE CLEAR (UNRANKED) • ${state.dailyDateKey}` : `DAILY PRACTICE (UNRANKED) • FLOOR ${state.floorIdx + 1}`)
+        : (isWin ? `DAILY VICTORY • ${state.dailyDateKey}` : `DAILY DESCENT • FLOOR ${state.floorIdx + 1}`);
+    } else {
+      tagEl.textContent = isWin ? 'ASCENSION COMPLETE' : `FLOOR ${state.floorIdx + 1} DEFEAT`;
+    }
+  }
   if (headingEl) headingEl.textContent = heading;
   if (bodyEl) bodyEl.textContent = body;
+
+  if (retryBtn && newBtn) {
+    if (inDuel) {
+      retryBtn.classList.remove('hidden');
+      retryBtn.textContent = '⚔️ Draft New Rematch Series';
+      newBtn.textContent = '🏰 Return to Title Screen';
+    } else if (state.runMode === 'daily') {
+      retryBtn.classList.toggle('hidden', !!isWin);
+      retryBtn.textContent = '🔄 Practice Current Floor (Unranked)';
+      newBtn.textContent = '🌱 New Custom / Standard Delve';
+    } else {
+      retryBtn.classList.toggle('hidden', !!isWin);
+      retryBtn.textContent = 'Retry Current Floor';
+      newBtn.textContent = 'Start Fresh Run (Floor 1)';
+    }
+  }
+
+  if (typeof populateGameOverReceiptUI === 'function') {
+    populateGameOverReceiptUI(isWin);
+  }
+
   if (modalEl) {
     modalEl.style.display = '';
     modalEl.style.opacity = '';
@@ -2070,30 +2453,82 @@ function showGameOverModal(isWin, heading, body) {
 }
 
 document.getElementById('retry-floor-btn')?.addEventListener('click', () => {
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    const nextSeed = typeof generateFreshSeedCode === 'function' ? generateFreshSeedCode('DUEL') : 'DUEL-9999';
+    const isP2P = state.duelMode.connectionMode === 'p2p' && state.duelMode.p2pConnected;
+    document.getElementById('gameover-modal')?.classList.add('hidden');
+    openDuelLobbyModal(isP2P, nextSeed);
+    if (isP2P && typeof sendDuelPacket === 'function') {
+      sendDuelPacket({ type: 'rematch', duelSeed: nextSeed });
+      startDuelDraftPhase(nextSeed, true);
+    } else {
+      startDuelDraftPhase(nextSeed, false);
+    }
+    return;
+  }
   clearFloorIntroAndModalLocks();
   if (typeof dismissAllActiveNotifications === 'function') dismissAllActiveNotifications();
+  if (state.runMode === 'daily') {
+    state.dailyPracticeUnranked = true;
+  }
   state._isRetryingFloor = true;
   startFloorMatch(true);
 });
 
 document.getElementById('new-ascension-btn')?.addEventListener('click', () => {
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    exitDuelModeToTitle();
+    return;
+  }
   if (typeof runPersistence !== 'undefined' && runPersistence) {
     runPersistence.clearSavedRun();
   }
+  try {
+    if (typeof DIFFICULTY_STORAGE_KEY !== 'undefined') {
+      const savedDiff = localStorage.getItem(DIFFICULTY_STORAGE_KEY);
+      if (savedDiff && DIFFICULTY_TIERS[savedDiff]) state.difficulty = savedDiff;
+    }
+    if (typeof LOADOUT_STORAGE_KEY !== 'undefined' && typeof LOADOUT_CATALOG !== 'undefined') {
+      const savedVessel = localStorage.getItem(LOADOUT_STORAGE_KEY);
+      if (savedVessel && LOADOUT_CATALOG[savedVessel]) state.loadoutId = savedVessel;
+    }
+  } catch (_) {}
   clearFloorIntroAndModalLocks();
   if (typeof dismissAllActiveNotifications === 'function') dismissAllActiveNotifications();
   state._isRetryingFloor = false;
+  state.dailyPracticeUnranked = false;
   openDifficultyModal(false);
 });
 
+document.getElementById('modal-launch-daily-btn')?.addEventListener('click', () => {
+  sfx.playCardChime();
+  launchDailyDescentNow();
+});
+
+document.getElementById('custom-seed-clear-btn')?.addEventListener('click', () => {
+  const inp = document.getElementById('custom-seed-input');
+  if (inp) inp.value = '';
+  sfx.playHoverTick();
+});
+
 document.getElementById('restart-btn')?.addEventListener('click', () => {
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    launchDuelRound(state.duelMode.roundNumber || 1, false);
+    return;
+  }
   if (typeof runPersistence !== 'undefined' && runPersistence) {
     runPersistence.clearSavedRun();
   }
   clearFloorIntroAndModalLocks();
   if (typeof dismissAllActiveNotifications === 'function') dismissAllActiveNotifications();
   state._isRetryingFloor = false;
-  initNewRun();
+  if (state.runMode === 'daily') {
+    initNewRun({ runMode: 'daily', dailyDateKey: state.dailyDateKey });
+  } else if (state.runMode === 'seeded') {
+    initNewRun({ runMode: 'seeded', seedCode: state.seedCode });
+  } else {
+    initNewRun({ runMode: 'standard' });
+  }
   startFloorMatch(true);
 });
 
@@ -2339,6 +2774,11 @@ document.querySelectorAll('.gfx-mode-btn').forEach((btn) => {
 document.getElementById('settings-change-difficulty-btn')?.addEventListener('click', () => {
   sfx.playHoverTick();
   document.getElementById('settings-modal')?.classList.add('hidden');
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    bgm.resumeFromSettings();
+    showActiveDuelRosterSheet();
+    return;
+  }
   openDifficultyModal(true);
 });
 
@@ -2362,14 +2802,25 @@ document.getElementById('settings-title-screen-btn')?.addEventListener('click', 
 
 document.getElementById('settings-reset-run-btn')?.addEventListener('click', () => {
   sfx.playHoverTick();
+  closeSettingsModal();
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+    launchDuelRound(state.duelMode.roundNumber || 1, false);
+    showToast(`Restarted Draft Duel Round ${state.duelMode.roundNumber || 1}!`, '⚔️');
+    return;
+  }
   if (typeof runPersistence !== 'undefined' && runPersistence) {
     runPersistence.clearSavedRun();
   }
-  closeSettingsModal();
   clearFloorIntroAndModalLocks();
   if (typeof dismissAllActiveNotifications === 'function') dismissAllActiveNotifications();
   state._isRetryingFloor = false;
-  initNewRun();
+  if (state.runMode === 'daily') {
+    initNewRun({ runMode: 'daily', dailyDateKey: state.dailyDateKey });
+  } else if (state.runMode === 'seeded') {
+    initNewRun({ runMode: 'seeded', seedCode: state.seedCode });
+  } else {
+    initNewRun({ runMode: 'standard' });
+  }
   startFloorMatch(true);
   showToast('Ascension Run Reset to Floor 1!', modalHudIcon('reroll.svg'));
 });
@@ -2467,4 +2918,158 @@ document.getElementById('toggle-ui-autoscale-btn')?.addEventListener('click', (e
     modalHudIcon('sparkle.svg'),
     2200
   );
+});
+
+// ============================================================================
+// 5. ASCENSION 0-10 STEPPER & ENDLESS ABYSS TRANSCENDENT BOON ALTAR (v67)
+// ============================================================================
+function renderAscensionStepper() {
+  const panel = document.getElementById('ascension-stepper-panel');
+  if (!panel) return;
+  const isHard = state.difficulty === 'HARD';
+  panel.classList.toggle('hidden', !isHard);
+  if (!isHard) return;
+
+  const prog = typeof loadAscensionProgress === 'function'
+    ? loadAscensionProgress()
+    : { maxClearedByVessel: {}, sandboxUnlockAll: false, selectedLevel: 0 };
+  const maxUnlocked = typeof getMaxUnlockedAscension === 'function'
+    ? getMaxUnlockedAscension(state.loadoutId)
+    : 0;
+  const cleared = prog.maxClearedByVessel ? prog.maxClearedByVessel[state.loadoutId] : undefined;
+
+  state.ascensionLevel = Math.max(0, Math.min(maxUnlocked, Number(state.ascensionLevel) || 0));
+  const tier = (typeof ASCENSION_TIERS !== 'undefined' && ASCENSION_TIERS[state.ascensionLevel])
+    ? ASCENSION_TIERS[state.ascensionLevel]
+    : { name: 'Standard Abyssal', mod: 'Base Abyssal Cataclysm rules.' };
+
+  const titleEl = document.getElementById('ascension-tier-title');
+  const stampEl = document.getElementById('ascension-vessel-stamp');
+  const readoutEl = document.getElementById('ascension-level-readout');
+  const descEl = document.getElementById('ascension-modifier-desc');
+  const decBtn = document.getElementById('ascension-dec-btn');
+  const incBtn = document.getElementById('ascension-inc-btn');
+  const sbBtn = document.getElementById('ascension-sandbox-toggle');
+
+  if (titleEl) titleEl.textContent = `Ascension ${state.ascensionLevel} • ${tier.name}`;
+  if (readoutEl) readoutEl.textContent = `A${state.ascensionLevel}`;
+  if (descEl) descEl.textContent = tier.mod;
+  if (stampEl) {
+    stampEl.textContent = Number.isInteger(cleared)
+      ? `✓ Vessel Cleared A${cleared}`
+      : (prog.sandboxUnlockAll ? '🧪 Sandbox' : 'Unmastered');
+  }
+  if (decBtn) decBtn.disabled = state.ascensionLevel <= 0;
+  if (incBtn) incBtn.disabled = state.ascensionLevel >= maxUnlocked;
+  if (sbBtn) {
+    sbBtn.textContent = `🔓 Sandbox Unlock All: ${prog.sandboxUnlockAll ? 'ON' : 'OFF'}`;
+    sbBtn.className = prog.sandboxUnlockAll
+      ? 'px-2 py-0.5 rounded-lg bg-fuchsia-500/25 border border-fuchsia-400/55 text-[9px] font-mono-code font-bold text-fuchsia-200 shrink-0 active:scale-95 transition'
+      : 'px-2 py-0.5 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-white/15 text-[9px] font-mono-code text-slate-400 shrink-0 active:scale-95 transition';
+  }
+}
+
+function stepAscensionLevel(delta) {
+  const maxUnlocked = typeof getMaxUnlockedAscension === 'function' ? getMaxUnlockedAscension(state.loadoutId) : 0;
+  const next = Math.max(0, Math.min(maxUnlocked, (state.ascensionLevel || 0) + delta));
+  if (next === state.ascensionLevel) return;
+  state.ascensionLevel = next;
+  if (typeof loadAscensionProgress === 'function' && typeof saveAscensionProgress === 'function') {
+    const prog = loadAscensionProgress();
+    prog.selectedLevel = next;
+    saveAscensionProgress(prog);
+  }
+  if (typeof sfx !== 'undefined' && sfx && typeof sfx.playHoverTick === 'function') sfx.playHoverTick();
+  renderAscensionStepper();
+}
+
+function openEndlessBoonModal(isRestore = false) {
+  state.intermissionStage = 'endless_boon';
+  state.gameOver = true;
+  state.busy = true;
+  if (!isRestore || !Array.isArray(state.pendingEndlessBoonChoices) || state.pendingEndlessBoonChoices.length === 0) {
+    state.pendingEndlessBoonChoices = ['overclock_gambit', 'echo_forge', 'stratum_ward'];
+  }
+  const subEl = document.getElementById('endless-boon-subtitle');
+  const cardsEl = document.getElementById('endless-boon-cards');
+  if (subEl) subEl.textContent = `🌌 CYCLE ${state.endlessCycle || 1} BOSS VANQUISHED • FLOOR ${state.floorIdx + 1}`;
+  if (cardsEl && typeof TRANSCENDENT_BOON_CATALOG !== 'undefined') {
+    cardsEl.innerHTML = state.pendingEndlessBoonChoices.map((id) => {
+      const b = TRANSCENDENT_BOON_CATALOG[id];
+      if (!b) return '';
+      const stacks = (state.endlessBoons || []).filter((x) => x === id).length;
+      return `
+        <button type="button" data-boon="${b.id}"
+          class="endless-boon-card text-left p-3 rounded-2xl border ${b.accent} hover:brightness-110 active:scale-95 transition flex flex-col justify-between gap-2">
+          <div>
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xl">${b.icon}</span>
+              ${stacks > 0 ? `<span class="px-1.5 py-0.5 rounded bg-black/50 text-[9px] font-mono-code">x${stacks}</span>` : ''}
+            </div>
+            <div class="font-display font-bold text-xs text-white mt-1">${b.name}</div>
+            <p class="text-[10px] text-slate-200/90 leading-snug mt-0.5">${b.desc}</p>
+          </div>
+          <span class="text-[9px] font-mono-code uppercase tracking-wider font-bold text-fuchsia-300">Claim Boon →</span>
+        </button>`;
+    }).join('');
+    cardsEl.querySelectorAll('.endless-boon-card').forEach((btn) => {
+      btn.addEventListener('click', () => pickEndlessBoon(btn.getAttribute('data-boon')));
+    });
+  }
+  document.getElementById('endless-boon-modal')?.classList.remove('hidden');
+  if (typeof runPersistence !== 'undefined' && runPersistence) runPersistence.saveRun(true);
+}
+
+function pickEndlessBoon(boonId) {
+  const b = (typeof TRANSCENDENT_BOON_CATALOG !== 'undefined') ? TRANSCENDENT_BOON_CATALOG[boonId] : null;
+  if (!b) return;
+  state.endlessBoons = Array.isArray(state.endlessBoons) ? state.endlessBoons : [];
+  state.endlessBoons.push(boonId);
+  state.pendingEndlessBoonChoices = [];
+  if (boonId === 'overclock_gambit') {
+    state.maxMana = Math.min(6, (state.maxMana || 1) + 1);
+    state.maxGambitSlots = Math.min(6, (state.maxGambitSlots || 1) + 1);
+  } else if (boonId === 'echo_forge') {
+    state.handSize = Math.min(6, (state.handSize || 2) + 1);
+    state.freeRerollsRemaining = (state.freeRerollsRemaining || 0) + 2;
+  } else if (boonId === 'stratum_ward') {
+    state.nextFloorModifiers.bonusStability = (state.nextFloorModifiers.bonusStability || 0) + 4;
+    state.gold += 12;
+  }
+  if (typeof sfx !== 'undefined' && sfx && typeof sfx.playCardChime === 'function') sfx.playCardChime();
+  document.getElementById('endless-boon-modal')?.classList.add('hidden');
+  showToast(`${b.icon} Transcendent Boon Claimed: ${b.name}!`, b.icon, 3600);
+  updateHUD();
+  openUndergroundBazaar(state.pendingVictoryPayout.totalEarned, state.pendingVictoryPayout.speedBonus);
+}
+
+document.getElementById('ascension-dec-btn')?.addEventListener('click', () => stepAscensionLevel(-1));
+document.getElementById('ascension-inc-btn')?.addEventListener('click', () => stepAscensionLevel(1));
+document.getElementById('ascension-sandbox-toggle')?.addEventListener('click', () => {
+  if (typeof loadAscensionProgress === 'function' && typeof setAscensionSandboxUnlockAll === 'function') {
+    const cur = loadAscensionProgress().sandboxUnlockAll;
+    setAscensionSandboxUnlockAll(!cur);
+  }
+  if (typeof sfx !== 'undefined' && sfx && typeof sfx.playCardChime === 'function') sfx.playCardChime();
+  renderAscensionStepper();
+});
+
+document.getElementById('descend-endless-btn')?.addEventListener('click', () => {
+  if (typeof sfx !== 'undefined' && sfx && typeof sfx.playCardChime === 'function') sfx.playCardChime();
+  clearFloorIntroAndModalLocks();
+  state.isEndless = true;
+  state.endlessCycle = 1;
+  state.floorIdx = TOTAL_FLOORS;
+  state.runComplete = false;
+  state.runDefeated = false;
+  state.gameOver = false;
+  const allBosses = ['EASY', 'MEDIUM', 'HARD', 'ACT4', 'FINAL']
+    .flatMap((k) => (typeof BOSS_POOLS_BY_ACT !== 'undefined' && BOSS_POOLS_BY_ACT[k]) ? BOSS_POOLS_BY_ACT[k] : []);
+  state.shuffledEndlessBossPool = typeof shuffle === 'function' ? shuffle(allBosses) : allBosses;
+  if (typeof rollEndlessCycleAffixes === 'function') rollEndlessCycleAffixes(1, state.seedCode);
+  if (typeof resetCavernFromEtherealPlane === 'function') resetCavernFromEtherealPlane();
+  if (typeof setActiveBoardCols === 'function') setActiveBoardCols(7);
+  state.isCylinderPhase = false;
+  startFloorMatch(true);
+  showToast('🌌 Descended into Endless Abyss — Cycle 1 (Floor 16)!', '🌌', 4600);
 });

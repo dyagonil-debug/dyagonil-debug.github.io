@@ -10,13 +10,32 @@ class TactileSFX {
         this.ctx = null;
         this.muted = !userSettings.sfxEnabled;
         this.noiseBuffer = null;
+        this._iosUnlocked = false;
+        this._pendingTimers = new Set();
     }
-    init() {
+    init(fromUserGesture = false) {
         if (!this.ctx) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
             this.ctx = new AudioCtx();
         }
-        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+        if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
+            try {
+                const p = this.ctx.resume();
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+            } catch (_) {}
+        }
+        if (fromUserGesture && this.ctx && !this._iosUnlocked) {
+            try {
+                const silentBuf = this.ctx.createBuffer(1, 1, this.ctx.sampleRate || 22050);
+                const silentSrc = this.ctx.createBufferSource();
+                silentSrc.buffer = silentBuf;
+                silentSrc.connect(this.ctx.destination);
+                silentSrc.onended = () => { try { silentSrc.disconnect(); } catch (_) {} };
+                silentSrc.start(0);
+                this._iosUnlocked = true;
+            } catch (_) {}
+        }
         if (this.ctx && !this.noiseBuffer) {
             // Generate 8-bit LFSR-style stepped noise buffer for retro percussion & crunches
             const bufLen = Math.floor(this.ctx.sampleRate * 0.25);
@@ -30,13 +49,33 @@ class TactileSFX {
             this.noiseBuffer = buf;
         }
     }
+    unlockAudioContext() {
+        if (this.muted && !(typeof userSettings !== 'undefined' && userSettings && userSettings.musicEnabled)) return;
+        this.init(true);
+    }
+    scheduleDelayedSfx(fn, delayMs) {
+        const tid = setTimeout(() => {
+            this._pendingTimers.delete(tid);
+            if (!this.muted) fn();
+        }, delayMs);
+        this._pendingTimers.add(tid);
+        return tid;
+    }
+    cancelPendingTimers() {
+        this._pendingTimers.forEach((tid) => clearTimeout(tid));
+        this._pendingTimers.clear();
+    }
     setMuted(muteVal) {
         this.muted = !!muteVal;
+        if (this.muted) this.cancelPendingTimers();
         userSettings.sfxEnabled = !this.muted;
-        const iconEl = document.getElementById('mute-icon');
+        const iconEl = typeof document !== 'undefined' ? document.getElementById('mute-icon') : null;
         if (iconEl) {
-            iconEl.setAttribute('data-lucide', this.muted ? 'volume-x' : 'volume-2');
-            lucide.createIcons();
+            const allMuted = this.muted && !userSettings.musicEnabled;
+            iconEl.setAttribute('data-lucide', allMuted ? 'volume-x' : 'volume-2');
+            if (typeof lucide !== 'undefined' && lucide && typeof lucide.createIcons === 'function') {
+                lucide.createIcons();
+            }
         }
         saveUserSettings();
         return this.muted;
@@ -45,15 +84,18 @@ class TactileSFX {
         return this.setMuted(!this.muted);
     }
 
-    // Helper: Play a stepped 8-bit note sequence on a single oscillator (auto-resumes immediately if needed)
-    playSteppedSequence(steps, waveType = 'square', peakGain = 0.14, cutoffHz = 3200) {
+    // Helper: Play a stepped 8-bit note sequence on a single oscillator (disconnects subgraph on completion)
+    playSteppedSequence(steps, waveType = 'square', peakGain = 0.14, cutoffHz = 3200, startOffsetSec = 0) {
         if (this.muted) return;
         this.init();
         if (!this.ctx) return;
-        if (this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {});
+        if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
+            try {
+                const p = this.ctx.resume();
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+            } catch (_) {}
         }
-        const now = this.ctx.currentTime;
+        const now = this.ctx.currentTime + Math.max(0, startOffsetSec);
         const osc = this.ctx.createOscillator();
         const filter = this.ctx.createBiquadFilter();
         const gain = this.ctx.createGain();
@@ -76,16 +118,21 @@ class TactileSFX {
         osc.connect(filter);
         filter.connect(gain);
         gain.connect(this.ctx.destination);
+        osc.onended = () => {
+            try { osc.disconnect(); } catch (_) {}
+            try { filter.disconnect(); } catch (_) {}
+            try { gain.disconnect(); } catch (_) {}
+        };
         osc.start(now);
         osc.stop(cursor + 0.01);
     }
 
-    // Helper: 8-bit noise burst for impacts, shatters, and hazards
-    playNoiseBurst(duration = 0.06, filterFreq = 1800, peakGain = 0.12, filterType = 'bandpass') {
+    // Helper: 8-bit noise burst for impacts, shatters, and hazards (disconnects subgraph on completion)
+    playNoiseBurst(duration = 0.06, filterFreq = 1800, peakGain = 0.12, filterType = 'bandpass', startOffsetSec = 0) {
         if (this.muted) return;
         this.init();
-        if (!this.noiseBuffer) return;
-        const now = this.ctx.currentTime;
+        if (!this.ctx || !this.noiseBuffer) return;
+        const now = this.ctx.currentTime + Math.max(0, startOffsetSec);
         const src = this.ctx.createBufferSource();
         src.buffer = this.noiseBuffer;
 
@@ -100,6 +147,11 @@ class TactileSFX {
         src.connect(filter);
         filter.connect(gain);
         gain.connect(this.ctx.destination);
+        src.onended = () => {
+            try { src.disconnect(); } catch (_) {}
+            try { filter.disconnect(); } catch (_) {}
+            try { gain.disconnect(); } catch (_) {}
+        };
         src.start(now);
         src.stop(now + duration + 0.01);
     }
@@ -457,6 +509,30 @@ class TactileSFX {
         this.playNoiseBurst(0.08, 1100, 0.11, 'bandpass');
     }
 
+    // 27B. 8-Bit Tempered Pickaxe & Shale Wedge Strike (Crisp Steel Chisel + Slate Crack)
+    playPickaxeClang() {
+        if (this.muted) return;
+        this.playSteppedSequence([
+            { freq: 1975.53, dur: 0.016, gain: 0.15 }, // B6
+            { freq: 2637.02, dur: 0.022, gain: 0.15 }, // E7
+            { freq: 659.25,  dur: 0.035, gain: 0.14 }, // E5
+            { freq: 146.83,  dur: 0.085, gain: 0.17 }  // D3
+        ], 'square', 0.16, 4100);
+        this.playNoiseBurst(0.11, 1850, 0.15, 'bandpass');
+    }
+
+    // 27C. 8-Bit Magnetic Lodestone Hum (Oscillating Flux Pull)
+    playLodestoneHum() {
+        if (this.muted) return;
+        this.playSteppedSequence([
+            { freq: 196.00, dur: 0.040, gain: 0.13 }, // G3
+            { freq: 293.66, dur: 0.040, gain: 0.14 }, // D4
+            { freq: 392.00, dur: 0.045, gain: 0.14 }, // G4
+            { freq: 587.33, dur: 0.050, gain: 0.15 }, // D5
+            { freq: 392.00, dur: 0.080, gain: 0.13 }  // G4
+        ], 'sawtooth', 0.14, 2400);
+    }
+
     // 28. 8-Bit Heavy Anvil Clang (Metallic Blacksmith Ring + Heavy Crush)
     playAnvilClang() {
         if (this.muted) return;
@@ -741,8 +817,11 @@ class TactileSFX {
         if (this.muted) return;
         this.init();
         if (!this.ctx) return;
-        if (this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {});
+        if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
+            try {
+                const p = this.ctx.resume();
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+            } catch (_) {}
         }
         const now = this.ctx.currentTime;
         this.playNoiseBurst(0.014, 4600, 0.24, 'bandpass');
@@ -756,6 +835,10 @@ class TactileSFX {
         thockGain.gain.exponentialRampToValueAtTime(0.001, now + 0.046);
         thockOsc.connect(thockGain);
         thockGain.connect(this.ctx.destination);
+        thockOsc.onended = () => {
+            try { thockOsc.disconnect(); } catch (_) {}
+            try { thockGain.disconnect(); } catch (_) {}
+        };
         thockOsc.start(now + 0.004);
         thockOsc.stop(now + 0.05);
 
@@ -768,6 +851,10 @@ class TactileSFX {
         upGain.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
         upOsc.connect(upGain);
         upGain.connect(this.ctx.destination);
+        upOsc.onended = () => {
+            try { upOsc.disconnect(); } catch (_) {}
+            try { upGain.disconnect(); } catch (_) {}
+        };
         upOsc.start(now + 0.052);
         upOsc.stop(now + 0.075);
     }
@@ -845,8 +932,7 @@ class TactileSFX {
         const hits = Math.max(1, Math.min(4, stoneCount));
 
         for (let i = 0; i < hits; i++) {
-            setTimeout(() => {
-                if (this.muted) return;
+            this.scheduleDelayedSfx(() => {
                 const pitchShift = 1 + i * 0.08;
                 this.playSteppedSequence([
                     { freq: 523.25 * pitchShift,  dur: 0.018, gain: 0.12 },
@@ -901,8 +987,7 @@ class TactileSFX {
         this.playNoiseBurst(0.08, 950, 0.14, 'lowpass');
 
         // Phase 2: Gilded / Amplifier slot crystallization chime (~115ms later)
-        setTimeout(() => {
-            if (this.muted) return;
+        this.scheduleDelayedSfx(() => {
             const topNote = upgradedToAmplifier ? 1975.53 : 1479.98; // B6 (Amplifier) vs F#6 (Gilded)
             this.playSteppedSequence([
                 { freq: 587.33,  dur: 0.032, gain: 0.13 }, // D5
@@ -952,8 +1037,7 @@ class TactileSFX {
         this.playNoiseBurst(0.14, 2600, 0.12, 'highpass');
 
         // Phase 2: Golden transmutation & Wild Amplifier crystal chime (~150ms later)
-        setTimeout(() => {
-            if (this.muted) return;
+        this.scheduleDelayedSfx(() => {
             this.playSteppedSequence([
                 { freq: 783.99,  dur: 0.032, gain: 0.14 }, // G5
                 { freq: 987.77,  dur: 0.035, gain: 0.14 }, // B5
@@ -1212,8 +1296,7 @@ class TactileSFX {
         if (this.muted) return;
         // Part 1: Extended 6-wave tectonic cavern collapse as walls & pillars plummet out of view
         for (let i = 0; i < 6; i++) {
-            setTimeout(() => {
-                if (this.muted) return;
+            this.scheduleDelayedSfx(() => {
                 this.playSteppedSequence([
                     { freq: 174.61 - i * 15, dur: 0.075, gain: 0.18 },
                     { freq: 116.54 - i * 10, dur: 0.105, gain: 0.19 },
@@ -1223,8 +1306,7 @@ class TactileSFX {
             }, i * 420);
         }
         // Part 2: Shimmering astral plane reveal chord as the last boulders clear the bottom of the screen
-        setTimeout(() => {
-            if (this.muted) return;
+        this.scheduleDelayedSfx(() => {
             this.playSteppedSequence([
                 { freq: 369.99,  dur: 0.095, gain: 0.13 },
                 { freq: 440.00,  dur: 0.095, gain: 0.14 },
@@ -1249,8 +1331,7 @@ class TactileSFX {
             { freq: 293.66, dur: 0.110, gain: 0.17 },
             { freq: 146.83, dur: 0.220, gain: 0.19 }
         ], 'sawtooth', 0.16, 3200);
-        setTimeout(() => {
-            if (this.muted) return;
+        this.scheduleDelayedSfx(() => {
             this.playSteppedSequence([
                 { freq: 293.66,  dur: 0.045, gain: 0.16 },
                 { freq: 587.33,  dur: 0.045, gain: 0.16 },
@@ -1304,8 +1385,7 @@ class TactileSFX {
 
         // Staggered cinder crackle bursts across 1.2s
         for (let i = 0; i < 5; i++) {
-            setTimeout(() => {
-                if (this.muted) return;
+            this.scheduleDelayedSfx(() => {
                 this.playNoiseBurst(0.22, 1100 + i * 280, 0.17, 'bandpass');
             }, i * 210);
         }
@@ -1313,6 +1393,23 @@ class TactileSFX {
 }
 
 const sfx = new TactileSFX();
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const onGestureUnlock = () => sfx.unlockAudioContext();
+    ['pointerdown', 'touchend', 'keydown'].forEach((evName) => {
+        window.addEventListener(evName, onGestureUnlock, { passive: true, capture: true });
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && sfx.ctx && (sfx.ctx.state === 'suspended' || sfx.ctx.state === 'interrupted')) {
+            if (!sfx.muted || (typeof userSettings !== 'undefined' && userSettings && userSettings.musicEnabled)) {
+                try {
+                    const p = sfx.ctx.resume();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                } catch (_) {}
+            }
+        }
+    });
+}
 
 function triggerHaptic(pattern) {
     if (!userSettings.hapticsEnabled) return;

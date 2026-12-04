@@ -38,14 +38,14 @@ const LOADOUT_CATALOG = {
     passiveName: "Explorer's Equilibrium",
     passiveIcon: '🧭',
     passiveDesc:
-      'Your first Bazaar Shop Reroll of each Act (Floors 1, 4 & 7) is FREE ($0), and your first token drop into Center Col 4 on every floor mints +$1 Bonus Gold!',
+      'Your first Bazaar Shop Reroll of each Act (Floors 1, 4, 7, 10 & 13) is FREE ($0), and your first 2 token drops into Center Col 4 on every floor mint +$1 Bonus Gold each!',
     // Stat offsets applied on top of the active Difficulty Tier baseline
-    goldOffset: 0,
+    goldOffset: 1,
     maxManaOffset: 0,
     handSizeOffset: 0,
     stabilityOffset: 0,
     extraEnchantSlots: 0,
-    startingGambitSlots: 1,
+    startingGambitSlots: 2,
     // 1-5 visual pip ratings for the Isaac-style stat bars
     statPips: {
       stability: 3,
@@ -53,11 +53,11 @@ const LOADOUT_CATALOG = {
       hand: 3,
       gold: 3,
       luck: 2,
-      relics: 2
+      relics: 3
     },
     starterGambits: ['plumb_bob'],
     starterReserves: ['loaded_die'],
-    starterDeck: ['pebble', 'oracle_peek', 'petrified', 'pickaxe']
+    starterDeck: ['pebble', 'oracle_peek', 'petrified', 'pickaxe', 'tectonic_anchor']
   },
 
   bloodletter: {
@@ -114,24 +114,24 @@ const LOADOUT_CATALOG = {
     passiveName: 'House Edge',
     passiveIcon: '🎡',
     passiveDesc:
-      "Starts with +$6 Gold, +2 Enchanted Slots/floor, and 2 Gambit Slots. Grants 2 FREE Spins on the Wheel of Fate every floor (instead of 1), and boosts Fool's Penny jackpot odds to 80%!",
-    goldOffset: 6,
+      "Starts with +$4 Gold, +1 Enchanted Slot/floor, and 2 Gambit Slots. Grants 2 FREE Spins on the Wheel of Fate every floor (instead of 1), and boosts Fool's Penny jackpot odds to 80%!",
+    goldOffset: 4,
     maxManaOffset: 0,
     handSizeOffset: 0,
     stabilityOffset: -2,
-    extraEnchantSlots: 2,
+    extraEnchantSlots: 1,
     startingGambitSlots: 2,
     statPips: {
       stability: 2,
       mana: 3,
       hand: 3,
       gold: 5,
-      luck: 5,
+      luck: 4,
       relics: 4
     },
     starterGambits: ['amber_flea', 'lucky_rabbit_paw'],
-    starterReserves: ['fools_penny', 'fools_penny', 'loaded_die'],
-    starterDeck: ['loaded_knucklebones', 'loaded_knucklebones', 'divining_wishbone', 'croupier_jackpot']
+    starterReserves: ['fools_penny', 'loaded_die'],
+    starterDeck: ['loaded_knucklebones', 'loaded_knucklebones', 'divining_wishbone', 'rusty_bear_trap']
   },
 
   bastion: {
@@ -147,15 +147,15 @@ const LOADOUT_CATALOG = {
     cardBorderClass: 'border-sky-400/65 shadow-[0_0_38px_rgba(56,189,248,0.25)]',
     pillActiveClass: 'border-sky-300 bg-sky-500/25 text-sky-100 ring-2 ring-sky-400/60',
     lore:
-      'An unshakeable Dwarven warden who enters the cavern penniless, but commands +5 Seismic Stability, +1 Hand Size, and the Universal Alkahest Vial to dissolve stone into gold.',
+      'An unshakeable Dwarven warden who enters the cavern penniless, but commands +3 Seismic Stability, +1 Hand Size, and the Universal Alkahest Vial to dissolve stone into gold.',
     passiveName: 'Bedrock Fortitude',
     passiveIcon: '🪨',
     passiveDesc:
-      'Starts with +5 Seismic Stability every floor and +1 Hand Size, but $0 Starting Gold. Pre-spawns 1 Petrified Stone each floor, and shattering ANY token mints +$1 bonus Gold!',
+      'Starts with +3 Seismic Stability every floor and +1 Hand Size, but $0 Starting Gold. Pre-spawns 1 Petrified Stone each floor, and shattering tokens mints +$1 bonus Gold (up to +$2 per shatter action)!',
     goldOffset: -99, // Clamped to $0 start
     maxManaOffset: 0,
     handSizeOffset: 1,
-    stabilityOffset: 5,
+    stabilityOffset: 3,
     extraEnchantSlots: 0,
     startingGambitSlots: 1,
     statPips: {
@@ -167,7 +167,7 @@ const LOADOUT_CATALOG = {
       relics: 3
     },
     starterGambits: ['alkahest_vial'],
-    starterReserves: ['anvil', 'anvil', 'acid_slug'],
+    starterReserves: ['anvil', 'acid_slug'],
     starterDeck: ['petrified', 'petrified', 'pickaxe', 'tectonic_anchor', 'mimic_tooth']
   },
 
@@ -225,7 +225,7 @@ const LOADOUT_CATALOG = {
     passiveName: 'Prismatic Anomaly',
     passiveIcon: '✨',
     passiveDesc:
-      'Every seed rolls randomized stats, 2 Relics, 2 Reserves & 5 Cards across all tiers! Plus, at the start of every floor, 1 random Enchanted Slot upgrades into a Wild Amplifier Slot!',
+      'Every seed rolls randomized stats, 2 Tier 1–2 Relics, 2 Tier 1–2 Reserves & 5 Early-Tier Cards (1 free seed reroll per delve)! Plus, at the start of every floor, 1 Enchanted Slot upgrades into a Wild Amplifier Slot!',
     goldOffset: 0,
     maxManaOffset: 0,
     handSizeOffset: 0,
@@ -246,54 +246,95 @@ const LOADOUT_CATALOG = {
   }
 };
 
-// Holds the currently rolled Paradox (Eden) preview/run kit so the player can
-// inspect it on the Character Select screen or reroll it on demand.
+// Holds the currently rolled Paradox (Eden) preview/run kit and tracks the 1-reroll-per-delve lock
 let activeParadoxRoll = null;
+let paradoxSeedRerollsUsed = 0;
+const MAX_PARADOX_REROLLS_PER_DELVE = 1;
 
-function pickRandomFromArray(arr) {
-  if (!Array.isArray(arr) || arr.length === 0) return null;
-  return arr[Math.floor(Math.random() * arr.length)];
+function canRerollParadoxSeed() {
+  return paradoxSeedRerollsUsed < MAX_PARADOX_REROLLS_PER_DELVE;
 }
 
-function rollParadoxLoadoutSeed() {
+function resetParadoxRerollAllowance() {
+  paradoxSeedRerollsUsed = 0;
+}
+
+function pickRandomFromArray(arr, rngFn = null) {
+  if (!Array.isArray(arr) || arr.length === 0) return null;
+  const r = typeof rngFn === 'function' ? rngFn() : (typeof gameRandom === 'function' ? gameRandom() : Math.random());
+  return arr[Math.floor(r * arr.length)];
+}
+
+function rollParadoxLoadoutSeed(consumeAllowance = false, customRng = null) {
+  if (consumeAllowance) {
+    if (!canRerollParadoxSeed()) return activeParadoxRoll || rollParadoxLoadoutSeed(false, customRng);
+    paradoxSeedRerollsUsed += 1;
+  }
+
+  const rng = typeof customRng === 'function'
+    ? customRng
+    : (consumeAllowance && typeof createLocalPrng === 'function' && typeof hashSeedToUint32 === 'function'
+        ? createLocalPrng(hashSeedToUint32(`${(typeof state !== 'undefined' && state && state.seedCode) || 'PARADOX'}::reroll:${paradoxSeedRerollsUsed}`))
+        : (typeof gameRandom === 'function' ? gameRandom : Math.random));
+
   const codeChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let seedCode = '';
   for (let i = 0; i < 6; i++) {
-    seedCode += codeChars[Math.floor(Math.random() * codeChars.length)];
+    seedCode += codeChars[Math.floor(rng() * codeChars.length)];
     if (i === 2) seedCode += '-';
   }
 
-  const goldOffset = Math.floor(Math.random() * 9) - 2;       // -2 to +6
-  const maxManaOffset = Math.random() < 0.55 ? 1 : 0;         // +0 or +1
-  const handSizeOffset = Math.random() < 0.5 ? 1 : 0;         // +0 or +1
-  const stabilityOffset = Math.floor(Math.random() * 8) - 3;  // -3 to +4
-  const extraEnchantSlots = Math.floor(Math.random() * 3);    // +0 to +2
+  // Tightened Floor 1 stat offsets so Paradox stays aligned with Act I progression
+  const goldOffset = Math.floor(rng() * 7) - 2;       // -2 to +4
+  const maxManaOffset = rng() < 0.40 ? 1 : 0;         // +0 or +1 (40%)
+  const handSizeOffset = rng() < 0.45 ? 1 : 0;        // +0 or +1 (45%)
+  const stabilityOffset = Math.floor(rng() * 6) - 2;  // -2 to +3
+  const extraEnchantSlots = Math.floor(rng() * 2);    // +0 or +1
 
-  const gambitKeys = typeof GAMBIT_CATALOG !== 'undefined' ? Object.keys(GAMBIT_CATALOG) : ['obsidian_cat', 'amber_flea'];
-  const reserveKeys = typeof RESERVE_CATALOG !== 'undefined' ? Object.keys(RESERVE_CATALOG) : ['loaded_die', 'anvil'];
+  const gambitKeys = typeof GAMBIT_CATALOG !== 'undefined'
+    ? Object.keys(GAMBIT_CATALOG).filter((k) => (GAMBIT_CATALOG[k].tier || 1) <= 2)
+    : ['plumb_bob', 'amber_flea'];
+  const tier1Gambits = gambitKeys.filter((k) => !GAMBIT_CATALOG[k] || (GAMBIT_CATALOG[k].tier || 1) === 1);
+
+  const reserveKeys = typeof RESERVE_CATALOG !== 'undefined'
+    ? Object.keys(RESERVE_CATALOG).filter((k) => (RESERVE_CATALOG[k].tier || 1) <= 2)
+    : ['loaded_die', 'anvil'];
+  const tier1Reserves = reserveKeys.filter((k) => !RESERVE_CATALOG[k] || (RESERVE_CATALOG[k].tier || 1) === 1);
+
   const cardKeys = typeof CARD_CATALOG !== 'undefined'
     ? Object.keys(CARD_CATALOG).filter((k) => k !== 'dead_weight')
     : ['pebble', 'oracle_peek', 'petrified', 'pickaxe'];
 
-  // Pick 2 distinct random Gambits
-  const shuffledGambits = gambitKeys.slice().sort(() => Math.random() - 0.5);
-  const starterGambits = shuffledGambits.slice(0, 2);
+  // Pick 1 Tier 1 Gambit + 1 distinct Tier 1-2 Gambit (never Tier 3-5 on Floor 1)
+  const firstGambit = pickRandomFromArray(tier1Gambits.length > 0 ? tier1Gambits : gambitKeys, rng) || 'plumb_bob';
+  const secondGambitPool = gambitKeys.filter((k) => k !== firstGambit);
+  const secondGambit = pickRandomFromArray(secondGambitPool, rng) || 'amber_flea';
+  const starterGambits = [firstGambit, secondGambit];
 
-  // Pick 2 random Reserve Tokens
+  // Pick 1 Tier 1 Reserve + 1 Tier 1-2 Reserve
   const starterReserves = [
-    pickRandomFromArray(reserveKeys) || 'loaded_die',
-    pickRandomFromArray(reserveKeys) || 'anvil'
+    pickRandomFromArray(tier1Reserves.length > 0 ? tier1Reserves : reserveKeys, rng) || 'loaded_die',
+    pickRandomFromArray(reserveKeys, rng) || 'anvil'
   ];
 
-  // Pick 5 random Arcane Cards (at least 2 from Tier 1 so low-mana turns are always playable)
+  // Pick 5 Arcane Cards gated to Tiers 1-2 (with at most a 25% chance at 1 Tier 3 anomaly card)
   const tier1Cards = cardKeys.filter((k) => !CARD_CATALOG[k] || (CARD_CATALOG[k].tier || 1) === 1);
-  const shopPoolCards = cardKeys.filter((k) => CARD_CATALOG[k] && !CARD_CATALOG[k].starterOnly);
+  const tier1And2ShopCards = cardKeys.filter(
+    (k) => CARD_CATALOG[k] && !CARD_CATALOG[k].starterOnly && (CARD_CATALOG[k].tier || 1) <= 2
+  );
+  const tier3AnomalyCards = cardKeys.filter(
+    (k) => CARD_CATALOG[k] && !CARD_CATALOG[k].starterOnly && (CARD_CATALOG[k].tier || 1) === 3
+  );
+  const fifthPool = (rng() < 0.25 && tier3AnomalyCards.length > 0)
+    ? tier3AnomalyCards
+    : tier1And2ShopCards;
+
   const starterDeck = [
-    pickRandomFromArray(tier1Cards) || 'pebble',
-    pickRandomFromArray(tier1Cards) || 'oracle_peek',
-    pickRandomFromArray(shopPoolCards) || 'petrified',
-    pickRandomFromArray(shopPoolCards) || 'pickaxe',
-    pickRandomFromArray(shopPoolCards) || 'loaded_knucklebones'
+    pickRandomFromArray(tier1Cards, rng) || 'pebble',
+    pickRandomFromArray(tier1Cards, rng) || 'oracle_peek',
+    pickRandomFromArray(tier1And2ShopCards, rng) || 'petrified',
+    pickRandomFromArray(tier1And2ShopCards, rng) || 'pickaxe',
+    pickRandomFromArray(fifthPool, rng) || 'loaded_knucklebones'
   ];
 
   activeParadoxRoll = {
@@ -420,6 +461,8 @@ if (typeof window !== 'undefined') {
     LOADOUT_ORDER,
     LOADOUT_CATALOG,
     rollParadoxLoadoutSeed,
+    canRerollParadoxSeed,
+    resetParadoxRerollAllowance,
     getActiveParadoxRoll,
     getActiveLoadoutId,
     getActiveLoadout,
@@ -430,8 +473,8 @@ if (typeof window !== 'undefined') {
 
 const LOADOUT_LORE_OVERRIDES = {
   spelunker: {
-    loreSummary: 'A steady, well-rounded delver carrying a brass plumb line, bone die, and trusty mining tools.',
-    lorePassiveDesc: '“True north.” First shop reroll each Act is free, and your first center-column drop each floor mints bonus gold.'
+    loreSummary: 'A steady, well-rounded delver carrying a brass plumb line, bone die, keystone anchor, and two relic sockets.',
+    lorePassiveDesc: '“True north.” First shop reroll each Act is free, and your first two center-column drops each floor mint bonus gold.'
   },
   bloodletter: {
     loreSummary: 'A fragile occultist who traded ceiling stability and coin for blood-magic and a Brimstone laser.',

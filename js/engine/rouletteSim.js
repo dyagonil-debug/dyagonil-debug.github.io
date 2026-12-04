@@ -2,27 +2,47 @@
 // WHEEL OF SUBTERRANEAN FATE (2D PHYSICS ROULETTE SIMULATOR) (js/engine/rouletteSim.js)
 // ============================================================================
 
+function isRouletteSpinCapReached() {
+  const maxSpins = typeof MAX_ENDLESS_ROULETTE_SPINS === 'number' ? MAX_ENDLESS_ROULETTE_SPINS : 3;
+  return !!(
+    typeof state !== 'undefined' &&
+    state &&
+    state.isEndless &&
+    (state.rouletteSpinsThisFloor || 0) >= maxSpins
+  );
+}
+
 function getRouletteSpinCost() {
-  const freeSpins = (typeof state !== 'undefined' && state && state.loadoutId === 'croupier') ? 2 : 1;
-  return state.rouletteSpinsThisFloor < freeSpins
-    ? 0
-    : (state.rouletteSpinsThisFloor - freeSpins + 1) * 5;
+  if (isRouletteSpinCapReached()) return Infinity;
+  const baseFree = (typeof state !== 'undefined' && state && state.loadoutId === 'croupier') ? 2 : 1;
+  const mutFree = (typeof hasRunMutator === 'function' && hasRunMutator('high_roller_pit')) ? 1 : 0;
+  const freeSpins = baseFree + mutFree;
+  if (state.rouletteSpinsThisFloor < freeSpins) return 0;
+  const ascWheelMult = (typeof getAscensionLevel === 'function' && getAscensionLevel() >= 3) ? 1.20 : 1.0;
+  const rawCost = Math.round((state.rouletteSpinsThisFloor - freeSpins + 1) * 5 * ascWheelMult);
+  return typeof getScaledPrice === 'function' ? getScaledPrice(rawCost) : rawCost;
 }
 
 function updateRouletteButtonsUI() {
   if (typeof ensureValidGold === 'function') ensureValidGold();
+  const maxSpins = typeof MAX_ENDLESS_ROULETTE_SPINS === 'number' ? MAX_ENDLESS_ROULETTE_SPINS : 3;
+  const capped = isRouletteSpinCapReached();
   const cost = getRouletteSpinCost();
   const openBtn = document.getElementById('open-roulette-btn');
   const chargeBtn = document.getElementById('charge-spin-btn');
   const goldDisp = document.getElementById('roulette-gold-display');
   if (goldDisp) goldDisp.textContent = `$${state.gold}`;
   if (openBtn) {
-    openBtn.textContent = cost === 0 ? 'Spin Free!' : `Spin ($${cost})`;
+    openBtn.disabled = capped;
+    openBtn.textContent = capped
+      ? `Cap (${maxSpins}/${maxSpins})`
+      : (cost === 0 ? 'Spin Free!' : `Spin ($${cost})`);
   }
   if (chargeBtn) {
-    chargeBtn.textContent = cost === 0
-      ? 'Hold to Charge & Spin (FREE)'
-      : `Hold to Charge & Spin ($${cost})`;
+    chargeBtn.disabled = capped;
+    chargeBtn.textContent = capped
+      ? `Endless Spin Cap Reached (${maxSpins}/${maxSpins})`
+      : (cost === 0 ? 'Hold to Charge & Spin (FREE)' : `Hold to Charge & Spin ($${cost})`);
   }
 }
 
@@ -57,6 +77,7 @@ class SubterraneanRouletteSimulator {
 
     // Visual particle sparks when ball strikes brass frets
     this.sparks = [];
+    this._lastPhysicsMs = 0;
 
     this.populateLegend();
     this.bindEvents();
@@ -81,6 +102,11 @@ class SubterraneanRouletteSimulator {
   startCharging(e) {
     if (e) e.preventDefault();
     if (this.isSpinning || this.isCharging) return;
+    if (isRouletteSpinCapReached()) {
+      const maxSpins = typeof MAX_ENDLESS_ROULETTE_SPINS === 'number' ? MAX_ENDLESS_ROULETTE_SPINS : 3;
+      showToast(`🎡 Endless Wheel capped at ${maxSpins} spins per floor!`, '🎡');
+      return;
+    }
     const cost = getRouletteSpinCost();
     if (state.gold < cost) {
       showToast(`Need $${cost} Gold for an extra spin!`, '🪙');
@@ -105,26 +131,59 @@ class SubterraneanRouletteSimulator {
       chargeBtn.addEventListener('pointerdown', (e) => this.startCharging(e));
     }
     window.addEventListener('pointerup', (e) => this.releaseAndSpin(e));
+    window.addEventListener('pointercancel', () => {
+      this.isCharging = false;
+      document.getElementById('roulette-power-bar')?.style.setProperty('width', '0%');
+      const lbl = document.getElementById('roulette-power-label');
+      if (lbl) lbl.textContent = '0%';
+    });
 
-    // Allow direct swipe/drag on the roulette wheel canvas to launch
+    // Require intentional rim drag (>10px tangential arc) on touch before arming wheel spin so vertical scroll gestures don't spend Gold
     let dragStartAngle = null;
+    let wheelDownX = 0;
+    let wheelDownY = 0;
+    let wheelArmed = false;
+
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.isSpinning) return;
       const rect = this.canvas.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
       dragStartAngle = Math.atan2(e.clientY - cy, e.clientX - cx);
-      this.startCharging(e);
+      wheelDownX = e.clientX;
+      wheelDownY = e.clientY;
+      wheelArmed = (e.pointerType === 'mouse');
+      if (wheelArmed) this.startCharging(e);
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
-      if (!this.isCharging || dragStartAngle === null) return;
+      if (this.isSpinning || dragStartAngle === null) return;
+      if (!wheelArmed) {
+        const dx = Math.abs(e.clientX - wheelDownX);
+        const dy = Math.abs(e.clientY - wheelDownY);
+        if (dy > 14 && dy > dx * 1.4) {
+          dragStartAngle = null;
+          return;
+        }
+        if (dx + dy > 10) {
+          wheelArmed = true;
+          this.startCharging(e);
+        } else {
+          return;
+        }
+      }
+      if (!this.isCharging) return;
       const rect = this.canvas.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
       const curAngle = Math.atan2(e.clientY - cy, e.clientX - cx);
       const delta = Math.abs(curAngle - dragStartAngle);
       this.chargePower = Math.min(1.0, Math.max(0.25, delta / 1.8));
+    });
+
+    window.addEventListener('pointerup', () => {
+      dragStartAngle = null;
+      wheelArmed = false;
     });
   }
 
@@ -144,10 +203,17 @@ class SubterraneanRouletteSimulator {
     this.isSpinning = true;
     this.ballPhase = 'RIM_ORBIT';
 
+    this._spinRng =
+      typeof createLocalPrng === 'function' && typeof nextSeededUint32 === 'function'
+        ? createLocalPrng(nextSeededUint32())
+        : (typeof gameRandom === 'function' ? gameRandom : Math.random);
+    this._simTimeMs = 0;
+    this.lastDeflectorHitTime = -1000;
+
     // Rotor spins clockwise; silver ball is hurled counter-clockwise along the upper wooden rim
-    this.wheelOmega = 0.045 + p * 0.045 + Math.random() * 0.015;
-    this.ballAngle = Math.random() * Math.PI * 2;
-    this.ballOmega = -(0.22 + p * 0.16 + Math.random() * 0.04);
+    this.wheelOmega = 0.045 + p * 0.045 + this._spinRng() * 0.015;
+    this.ballAngle = this._spinRng() * Math.PI * 2;
+    this.ballOmega = -(0.22 + p * 0.16 + this._spinRng() * 0.04);
     this.ballRadius = 136;
     this.ballRadialVel = 0;
     this.lastFretIndex = -1;
@@ -179,26 +245,56 @@ class SubterraneanRouletteSimulator {
     return Math.floor(rel / this.arc) % this.numWedges;
   }
 
-  updatePhysics() {
+  stepSparks(step60) {
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const sp = this.sparks[i];
+      sp.x += sp.vx * step60;
+      sp.y += sp.vy * step60;
+      sp.life -= 0.06 * step60;
+      if (sp.life <= 0) {
+        this.sparks.splice(i, 1);
+      }
+    }
+  }
+
+  updatePhysics(dt = null) {
+    let clampedDt = 1 / 60;
+    if (typeof dt === 'number' && Number.isFinite(dt) && dt > 0) {
+      clampedDt = Math.min(0.05, Math.max(0.0005, dt));
+      this._lastPhysicsMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    } else if (typeof performance !== 'undefined') {
+      const nowMs = performance.now();
+      if (this._lastPhysicsMs > 0 && nowMs > this._lastPhysicsMs) {
+        clampedDt = Math.min(0.05, Math.max(0.0005, (nowMs - this._lastPhysicsMs) / 1000));
+      }
+      this._lastPhysicsMs = nowMs;
+    }
+
+    // Normalized 60Hz reference timestep (1.0 at 60 FPS, 0.5 at 120 FPS, 2.0 at 30 FPS)
+    const step60 = clampedDt * 60;
+    this._simTimeMs = (this._simTimeMs || 0) + clampedDt * 1000;
+    this.stepSparks(step60);
+
     if (this.isCharging) {
-      this.chargePower += 0.022 * this.chargeDir;
-      if (this.chargePower >= 1.0) {
-        this.chargePower = 1.0;
-        this.chargeDir = -1;
+      this.chargePower += 0.022 * this.chargeDir * step60;
+      while (this.chargePower > 1.0 || this.chargePower < 0.15) {
+        if (this.chargePower > 1.0) {
+          this.chargePower = 1.0 - (this.chargePower - 1.0);
+          this.chargeDir = -1;
+        } else if (this.chargePower < 0.15) {
+          this.chargePower = 0.15 + (0.15 - this.chargePower);
+          this.chargeDir = 1;
+        }
       }
-      if (this.chargePower <= 0.15) {
-        this.chargePower = 0.15;
-        this.chargeDir = 1;
-      }
+      this.chargePower = Math.max(0.15, Math.min(1.0, this.chargePower));
       const pct = Math.round(this.chargePower * 100);
       document.getElementById('roulette-power-bar').style.width = `${pct}%`;
       document.getElementById('roulette-power-label').textContent = `${pct}%`;
     }
 
-    this.wheelAngle = (this.wheelAngle + this.wheelOmega) % (Math.PI * 2);
-
     if (!this.isSpinning) {
       this.wheelOmega = 0.006;
+      this.wheelAngle = (this.wheelAngle + this.wheelOmega * step60) % (Math.PI * 2);
       if (this.ballPhase === 'SETTLED') {
         this.ballAngle = this.wheelAngle + (this.settledWedgeIndex + 0.5) * this.arc;
         this.ballRadius = 86;
@@ -206,16 +302,23 @@ class SubterraneanRouletteSimulator {
       return;
     }
 
-    this.wheelOmega = Math.max(0.006, this.wheelOmega * 0.996);
-    this.ballAngle += this.ballOmega;
+    // Second-order trapezoidal angular integration for frame-rate invariance
+    const prevWheelOmega = this.wheelOmega;
+    this.wheelOmega = Math.max(0.006, prevWheelOmega * Math.pow(0.996, step60));
+    this.wheelAngle = (this.wheelAngle + 0.5 * (prevWheelOmega + this.wheelOmega) * step60) % (Math.PI * 2);
 
-    const speed = Math.abs(this.ballOmega);
     const cx = this.canvas.width / 2;
     const cy = this.canvas.height / 2;
 
     if (this.ballPhase === 'RIM_ORBIT') {
-      this.ballOmega *= 0.989;
-      if (Math.random() < speed * 1.4) {
+      const prevBallOmega = this.ballOmega;
+      this.ballOmega = prevBallOmega * Math.pow(0.989, step60);
+      this.ballAngle += 0.5 * (prevBallOmega + this.ballOmega) * step60;
+
+      const speed = Math.abs(this.ballOmega);
+      const tickProbPer60 = Math.min(0.95, speed * 1.4);
+      const scaledTickProb = 1 - Math.pow(1 - tickProbPer60, step60);
+      if (Math.random() < scaledTickProb) {
         sfx.playRouletteTick(speed * 1.2);
       }
       if (speed < 0.115) {
@@ -223,20 +326,25 @@ class SubterraneanRouletteSimulator {
         this.ballRadialVel = -0.55;
       }
     } else if (this.ballPhase === 'DROP_DEFLECT') {
-      this.ballOmega *= 0.985;
-      this.ballRadialVel -= 0.048;
-      this.ballRadius += this.ballRadialVel;
+      const prevBallOmega = this.ballOmega;
+      this.ballOmega = prevBallOmega * Math.pow(0.985, step60);
+      this.ballAngle += 0.5 * (prevBallOmega + this.ballOmega) * step60;
+
+      const prevRadVel = this.ballRadialVel;
+      this.ballRadialVel -= 0.048 * step60;
+      this.ballRadius += 0.5 * (prevRadVel + this.ballRadialVel) * step60;
 
       if (this.ballRadius > 107 && this.ballRadius < 121) {
         const normBall = ((this.ballAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
         for (let i = 0; i < this.deflectorAngles.length; i++) {
           const da = this.deflectorAngles[i];
           const diff = Math.abs(Math.atan2(Math.sin(normBall - da), Math.cos(normBall - da)));
-          const now = performance.now();
+          const now = this._simTimeMs || 0;
+          const srng = this._spinRng || (typeof gameRandom === 'function' ? gameRandom : Math.random);
           if (diff < 0.11 && now - this.lastDeflectorHitTime > 90) {
             this.lastDeflectorHitTime = now;
-            this.ballRadialVel = 0.65 + Math.random() * 0.5;
-            this.ballOmega = -this.ballOmega * (0.55 + Math.random() * 0.35) + (Math.random() - 0.5) * 0.08;
+            this.ballRadialVel = 0.65 + srng() * 0.5;
+            this.ballOmega = -this.ballOmega * (0.55 + srng() * 0.35) + (srng() - 0.5) * 0.08;
             const bx = cx + Math.cos(this.ballAngle) * this.ballRadius;
             const by = cy + Math.sin(this.ballAngle) * this.ballRadius;
             this.spawnSparks(bx, by, '#fbbf24', 9);
@@ -255,12 +363,15 @@ class SubterraneanRouletteSimulator {
         triggerHaptic(25);
       }
     } else if (this.ballPhase === 'POCKET_BOUNCE') {
-      let relOmega = this.ballOmega - this.wheelOmega;
-      relOmega *= 0.945;
+      const prevRelOmega = this.ballOmega - this.wheelOmega;
+      const relOmega = prevRelOmega * Math.pow(0.945, step60);
+      const avgOmega = this.wheelOmega + 0.5 * (prevRelOmega + relOmega);
+      this.ballAngle += avgOmega * step60;
       this.ballOmega = this.wheelOmega + relOmega;
 
-      this.ballRadialVel -= 0.09;
-      this.ballRadius += this.ballRadialVel;
+      const prevRadVel = this.ballRadialVel;
+      this.ballRadialVel -= 0.09 * step60;
+      this.ballRadius += 0.5 * (prevRadVel + this.ballRadialVel) * step60;
       if (this.ballRadius < 85) {
         this.ballRadius = 85;
         this.ballRadialVel = Math.abs(this.ballRadialVel) > 0.25 ? -this.ballRadialVel * 0.48 : 0;
@@ -279,7 +390,8 @@ class SubterraneanRouletteSimulator {
         document.getElementById('roulette-center-icon').textContent = w.icon;
         document.getElementById('roulette-center-label').textContent = w.name;
 
-        if (relSpd > 0.018 && Math.random() < 0.45) {
+        const srng = this._spinRng || (typeof gameRandom === 'function' ? gameRandom : Math.random);
+        if (relSpd > 0.018 && srng() < 0.45) {
           this.ballRadialVel = Math.max(this.ballRadialVel, 0.45);
           const bx = cx + Math.cos(this.ballAngle) * this.ballRadius;
           const by = cy + Math.sin(this.ballAngle) * this.ballRadius;
@@ -291,7 +403,7 @@ class SubterraneanRouletteSimulator {
       const relAngle = ((this.ballAngle - this.wheelAngle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
       const targetPocketCenter = (curWedge + 0.5) * this.arc;
       const angleErr = targetPocketCenter - relAngle;
-      this.ballOmega += angleErr * 0.012;
+      this.ballOmega += angleErr * 0.012 * step60;
 
       if (Math.abs(relOmega) < 0.0022 && Math.abs(angleErr) < 0.08 && Math.abs(this.ballRadialVel) < 0.08) {
         this.ballPhase = 'SETTLED';
@@ -328,12 +440,26 @@ class SubterraneanRouletteSimulator {
     }
 
     switch (wedge.id) {
-      case 'jackpot_hoard':
-        state.gold += 15;
+      case 'jackpot_hoard': {
+        const maxTier = typeof getMaxAllowedShopTier === 'function' ? getMaxAllowedShopTier() : 1;
+        const jackpotGold = maxTier >= 4 ? 15 : 12;
+        const tierPrizeMap = {
+          1: 'loaded_die',
+          2: 'jalapeno_bomb',
+          3: 'parasite_egg',
+          4: 'quicksilver_glob',
+          5: 'midas_eye'
+        };
+        const prizeReserveId = tierPrizeMap[Math.min(5, Math.max(1, maxTier))] || 'loaded_die';
+        const prizeTok = (typeof RESERVE_CATALOG !== 'undefined' && RESERVE_CATALOG[prizeReserveId])
+          ? RESERVE_CATALOG[prizeReserveId]
+          : { name: 'Prize Reserve Token', icon: '👑' };
+        state.gold += jackpotGold;
         state.reservePouchUnlocked = true;
-        state.reservePouch.push('midas_eye');
-        showToast('👑 JACKPOT! +$15 Gold & +1 Golden Midas Eye Token!', '👑');
+        state.reservePouch.push(prizeReserveId);
+        showToast(`👑 JACKPOT! +$${jackpotGold} Gold & +1 ${prizeTok.name}!`, '👑');
         break;
+      }
 
       case 'relic_vault': {
         const maxTier = typeof getMaxAllowedShopTier === 'function' ? getMaxAllowedShopTier() : 1;
@@ -341,7 +467,7 @@ class SubterraneanRouletteSimulator {
           (id) => !state.gambits.includes(id) && getExplicitItemTier(GAMBIT_CATALOG[id], 1) <= maxTier
         );
         if (unowned.length > 0 && state.gambits.length < state.maxGambitSlots) {
-          const gId = unowned[Math.floor(Math.random() * unowned.length)];
+          const gId = unowned[Math.floor((typeof gameRandom === 'function' ? gameRandom() : Math.random()) * unowned.length)];
           state.gambits.push(gId);
           showToast(`🏺 Relic Vault unlocked ${GAMBIT_CATALOG[gId].name}!`, GAMBIT_CATALOG[gId].icon);
         } else {
@@ -353,6 +479,7 @@ class SubterraneanRouletteSimulator {
 
       case 'arcane_surge':
         state.nextFloorModifiers.bonusMana += 1;
+        state.reservePouchUnlocked = true;
         state.reservePouch.push('jalapeno_bomb');
         showToast('⚡ Arcane Surge! +1 Starting Mana next floor & +1 Jalapeño Bomb!', '🌶️');
         break;
@@ -368,9 +495,20 @@ class SubterraneanRouletteSimulator {
         break;
 
       case 'pickpocket_gremlin': {
-        const lost = Math.ceil(state.gold * 0.5);
-        state.gold = Math.max(0, state.gold - lost);
-        showToast(`👺 Pickpocket Gremlin stole $${lost} Gold!`, '👺');
+        if (state.gold >= 6) {
+          const lost = Math.ceil(state.gold * 0.5);
+          state.gold = Math.max(0, state.gold - lost);
+          showToast(`👺 Pickpocket Gremlin stole $${lost} Gold!`, '👺');
+        } else {
+          state.nextFloorModifiers.gremlinBountyTax = Math.min(
+            0.75,
+            (state.nextFloorModifiers.gremlinBountyTax || 0) + 0.5
+          );
+          showToast(
+            `👺 Pouch under $6! Pickpocket Gremlin slapped a 50% Bounty Lien on next floor's clear reward!`,
+            '👺'
+          );
+        }
         break;
       }
 
@@ -403,6 +541,9 @@ class SubterraneanRouletteSimulator {
     updateRouletteButtonsUI();
     if (typeof renderBazaarStock === 'function') renderBazaarStock();
     updateHUD();
+    if (typeof runPersistence !== 'undefined' && runPersistence && typeof runPersistence.saveRun === 'function') {
+      runPersistence.saveRun();
+    }
   }
 
   render() {
@@ -518,16 +659,10 @@ class SubterraneanRouletteSimulator {
 
     ctx.restore();
 
-    // 4. Render Sparks
+    // 4. Render Sparks (kinematics & lifetime stepped with dt in updatePhysics)
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const sp = this.sparks[i];
-      sp.x += sp.vx;
-      sp.y += sp.vy;
-      sp.life -= 0.06;
-      if (sp.life <= 0) {
-        this.sparks.splice(i, 1);
-        continue;
-      }
+      if (sp.life <= 0) continue;
       ctx.beginPath();
       ctx.arc(sp.x, sp.y, 2.2 * sp.life, 0, Math.PI * 2);
       ctx.fillStyle = sp.color;

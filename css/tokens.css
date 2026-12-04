@@ -1,0 +1,997 @@
+/* ==========================================================================
+   Connect 4: Subterranean Ascension v68
+   Phase 1: Basalt & Brass Design System + Desktop/Mobile Layout Polish
+   File: css/tokens.css
+   Zero-CDN | Offline file:// Safe | Layers cleanly atop Tailwind & main.css
+   ========================================================================== */
+
+:root {
+  /* Iron-Gall Obsidian Surfaces */
+  --bg-obsidian: #0E0D0B;
+  --bg-basalt: #161411;
+  --bg-basalt-elev: #1F1C17;
+
+  /* Lantern Brass Accents */
+  --brass: #E2A340;
+  --brass-bright: #F4C46B;
+  --brass-dim: #7A5A28;
+
+  /* Mineral Verdigris Accents */
+  --verdigris: #3BB3A5;
+  --verdigris-bright: #6BE0D2;
+
+  /* Aged Vellum Ink */
+  --vellum: #EFE7D8;
+  --vellum-muted: #B8AE9A;
+
+  /* Molten Crimson (Boss / Lethal / Curse Only) */
+  --crimson: #C93832;
+  --crimson-bright: #E05248;
+
+  /* Inline Zero-CDN SVG Mineral Grain (~5% opacity, WCAG 2.1 contrast-safe) */
+  --grain-basalt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='basaltNoise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23basaltNoise)' opacity='0.05'/%3E%3C/svg%3E");
+  --grain-size: 160px 160px;
+
+  /* 8-Point Chamfered Basalt Clip-Paths */
+  --chamfer-panel: polygon(
+    10px 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    0 calc(100% - 10px),
+    0 10px
+  );
+  --chamfer-card: polygon(
+    8px 0,
+    calc(100% - 8px) 0,
+    100% 8px,
+    100% calc(100% - 8px),
+    calc(100% - 8px) 100%,
+    8px 100%,
+    0 calc(100% - 8px),
+    0 8px
+  );
+  --chamfer-hud: polygon(
+    6px 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0 calc(100% - 6px),
+    0 6px
+  );
+  --chamfer-top-sheet: polygon(
+    12px 0,
+    calc(100% - 12px) 0,
+    100% 12px,
+    100% 100%,
+    0 100%,
+    0 12px
+  );
+
+  /* Hammered Brass Inset Borders & Elevation */
+  --brass-bevel:
+    inset 0 1px 0 rgba(244, 196, 107, 0.22),
+    inset 0 0 0 1px rgba(226, 163, 64, 0.34),
+    0 10px 28px rgba(0, 0, 0, 0.65);
+  --brass-bevel-hud:
+    inset 0 1px 0 rgba(244, 196, 107, 0.18),
+    inset 0 0 0 1px rgba(226, 163, 64, 0.28),
+    0 6px 18px rgba(0, 0, 0, 0.55);
+  --brass-bevel-hover:
+    inset 0 1px 0 rgba(244, 196, 107, 0.36),
+    inset 0 0 0 1px rgba(244, 196, 107, 0.56),
+    0 14px 32px rgba(0, 0, 0, 0.72);
+  --brass-bevel-active:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(244, 196, 107, 0.65),
+    0 4px 12px rgba(0, 0, 0, 0.55);
+  --verdigris-bevel:
+    inset 0 1px 0 rgba(107, 224, 210, 0.26),
+    inset 0 0 0 1px rgba(59, 179, 165, 0.44),
+    0 8px 22px rgba(0, 0, 0, 0.6);
+  --crimson-bevel:
+    inset 0 1px 0 rgba(224, 82, 72, 0.3),
+    inset 0 0 0 1px rgba(201, 56, 50, 0.52),
+    0 8px 24px rgba(0, 0, 0, 0.68);
+
+  /* Typography Stacks (Offline System Fallbacks Included) */
+  --font-sans: 'Instrument Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Mechanical Motion */
+  --ease-mechanical: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-detent: 70ms;
+  --dur-hover: 140ms;
+  --dur-sheet: 200ms;
+
+  /* Safe-Area Insets */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* Typography Overhaul & Tabular Numeric Discipline */
+html,
+body {
+  background-color: var(--bg-obsidian);
+  color: var(--vellum);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.font-display {
+  font-family: var(--font-display) !important;
+  letter-spacing: 0.03em;
+}
+
+#gold-badge,
+#stability-badge,
+#floor-num-badge,
+#eval-summary-badge,
+#ascension-hud-badge,
+#endless-cycle-badge,
+#threat-radar-pill,
+.font-mono-code,
+.tabular-nums,
+#relic-overflow-btn {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+/* Anti-Slop Chamfered Basalt & Hammered Brass Geometry */
+.cavern-panel,
+[id$="-modal"] .rounded-2xl,
+[id$="-modal"] .rounded-3xl,
+header .rounded-2xl,
+header .rounded-3xl,
+footer .rounded-2xl,
+footer .rounded-3xl {
+  background-color: var(--bg-basalt) !important;
+  background-image:
+    var(--grain-basalt),
+    linear-gradient(180deg, rgba(31, 28, 23, 0.72) 0%, rgba(22, 20, 17, 0.98) 100%) !important;
+  background-size: var(--grain-size), 100% 100%;
+  background-repeat: repeat, no-repeat;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-radius: 0 !important;
+  border-color: rgba(226, 163, 64, 0.28) !important;
+  clip-path: var(--chamfer-panel);
+  box-shadow: var(--brass-bevel) !important;
+  color: var(--vellum);
+}
+
+header .cavern-panel,
+footer .cavern-panel,
+header .rounded-2xl,
+header .rounded-3xl,
+footer .rounded-2xl,
+footer .rounded-3xl {
+  clip-path: var(--chamfer-hud);
+  box-shadow: var(--brass-bevel-hud) !important;
+}
+
+.cavern-panel .cavern-panel,
+[id$="-modal"] .rounded-2xl .rounded-2xl,
+[id$="-modal"] .rounded-3xl .rounded-2xl {
+  background-color: var(--bg-basalt-elev) !important;
+  background-image:
+    var(--grain-basalt),
+    linear-gradient(180deg, rgba(38, 34, 28, 0.75) 0%, rgba(31, 28, 23, 0.98) 100%) !important;
+  clip-path: var(--chamfer-hud);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 196, 107, 0.16),
+    inset 0 0 0 1px rgba(122, 90, 40, 0.45),
+    0 6px 16px rgba(0, 0, 0, 0.5) !important;
+}
+
+#bazaar-modal,
+#difficulty-modal,
+#settings-modal,
+#gameover-modal,
+#boss-chest-modal,
+#endless-boon-modal {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+#bazaar-modal .overflow-y-auto,
+#difficulty-modal .overflow-y-auto,
+#settings-modal .overflow-y-auto,
+#gameover-modal .overflow-y-auto,
+#boss-chest-modal .overflow-y-auto,
+#endless-boon-modal .overflow-y-auto {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Arcane Cards (#hand-container): Tactile Basalt-Vellum Plates */
+#hand-container {
+  align-items: flex-end;
+}
+
+#hand-container > button,
+#hand-container > .arcane-card,
+#hand-container > [data-card-id] {
+  position: relative;
+  background-color: var(--bg-basalt-elev) !important;
+  background-image:
+    var(--grain-basalt),
+    linear-gradient(180deg, #27221B 0%, #191612 62%, #13110E 100%) !important;
+  background-size: var(--grain-size), 100% 100%;
+  color: var(--vellum);
+  border-radius: 0 !important;
+  border: 1px solid rgba(226, 163, 64, 0.36) !important;
+  clip-path: var(--chamfer-card);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 196, 107, 0.24),
+    inset 0 -1px 0 rgba(122, 90, 40, 0.4),
+    inset 0 0 0 1px rgba(226, 163, 64, 0.28),
+    0 8px 20px rgba(0, 0, 0, 0.62) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transform: translateY(0);
+  transition:
+    transform var(--dur-hover) var(--ease-mechanical),
+    box-shadow var(--dur-hover) var(--ease-mechanical),
+    border-color var(--dur-hover) var(--ease-mechanical);
+  will-change: transform;
+  touch-action: manipulation;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #hand-container > button:not(:disabled):hover,
+  #hand-container > .arcane-card:not(.disabled):hover,
+  #hand-container > [data-card-id]:not([disabled]):hover {
+    transform: translateY(-6px) !important;
+    border-color: var(--brass-bright) !important;
+    box-shadow: var(--brass-bevel-hover) !important;
+    z-index: 6;
+  }
+}
+
+#hand-container > button:not(:disabled):active,
+#hand-container > .arcane-card:not(.disabled):active,
+#hand-container > [data-card-id]:not([disabled]):active {
+  transform: translateY(2px) !important;
+  transition-duration: var(--dur-detent) !important;
+  box-shadow: var(--brass-bevel-active) !important;
+}
+
+#hand-container > [data-card-id="dead_weight"] {
+  border-color: rgba(201, 56, 50, 0.65) !important;
+  background-image:
+    var(--grain-basalt),
+    linear-gradient(180deg, #2A1615 0%, #191110 100%) !important;
+  box-shadow: var(--crimson-bevel) !important;
+}
+
+/* Threat Radar Pill (#threat-radar-pill) */
+#threat-radar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  min-height: 24px;
+  background-color: var(--bg-basalt);
+  background-image: var(--grain-basalt);
+  background-size: var(--grain-size);
+  border-radius: 0 !important;
+  clip-path: var(--chamfer-hud);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--verdigris-bright);
+  box-shadow: var(--verdigris-bevel);
+}
+
+#threat-radar-pill.hidden {
+  display: none !important;
+}
+
+#threat-radar-pill::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  background-color: currentColor;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+}
+
+#threat-radar-pill[data-threat="win"] {
+  background-color: #131F1D;
+  color: var(--verdigris-bright);
+  box-shadow: var(--verdigris-bevel);
+}
+
+#threat-radar-pill[data-threat="lethal"] {
+  background-color: #2B1211;
+  color: var(--crimson-bright);
+  box-shadow: var(--crimson-bevel);
+}
+
+/* Tactical Inspector Dock (#tactical-inspector-dock) */
+#tactical-inspector-dock {
+  position: fixed;
+  z-index: 35;
+  pointer-events: auto;
+  background-color: var(--bg-basalt);
+  background-image:
+    var(--grain-basalt),
+    linear-gradient(180deg, rgba(31, 28, 23, 0.92) 0%, rgba(22, 20, 17, 0.99) 100%);
+  background-size: var(--grain-size), 100% 100%;
+  color: var(--vellum);
+  border-radius: 0 !important;
+  clip-path: var(--chamfer-panel);
+  box-shadow: var(--brass-bevel);
+  padding: 12px 14px;
+  overscroll-behavior: contain;
+}
+
+#tactical-inspector-dock.hidden {
+  display: none !important;
+}
+
+#tactical-inspector-dock .kw-chip {
+  color: var(--brass-bright);
+  border-bottom: 1px dashed rgba(244, 196, 107, 0.65);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* Mobile Relic Drawer Sheet (#relic-drawer-sheet) */
+#relic-drawer-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(8, 7, 6, 0.82);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overscroll-behavior: contain;
+}
+
+#relic-drawer-sheet.hidden {
+  display: none !important;
+}
+
+#relic-drawer-sheet .relic-sheet-surface {
+  width: 100%;
+  max-width: 540px;
+  max-height: 76dvh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-basalt);
+  background-image:
+    var(--grain-basalt),
+    linear-gradient(180deg, #211D18 0%, #161411 26%, #12100D 100%);
+  background-size: var(--grain-size), 100% 100%;
+  color: var(--vellum);
+  clip-path: var(--chamfer-top-sheet);
+  box-shadow:
+    inset 0 2px 0 rgba(244, 196, 107, 0.34),
+    inset 0 0 0 1px rgba(226, 163, 64, 0.38),
+    0 -14px 36px rgba(0, 0, 0, 0.78);
+  padding-bottom: max(14px, var(--safe-bottom));
+}
+
+#relic-drawer-sheet .relic-drawer-handle {
+  width: 44px;
+  height: 4px;
+  margin: 10px auto 4px;
+  background: linear-gradient(90deg, var(--brass-dim), var(--brass-bright), var(--brass-dim));
+}
+
+/* Desktop Perimeter Zoning (>= 900px) */
+@media (min-width: 900px) {
+  header {
+    padding-top: 6px !important;
+    padding-bottom: 4px !important;
+  }
+
+  header .cavern-panel,
+  header .rounded-2xl,
+  header .rounded-3xl {
+    padding-top: 5px !important;
+    padding-bottom: 5px !important;
+  }
+
+  footer {
+    padding-top: 4px !important;
+    padding-bottom: 8px !important;
+  }
+
+  #tactical-inspector-dock {
+    left: max(16px, var(--safe-left));
+    bottom: max(16px, var(--safe-bottom));
+    width: min(320px, 24vw);
+    max-width: 320px;
+    max-height: min(44vh, 360px);
+    overflow-y: auto;
+  }
+}
+
+/* Mobile Ergonomics (< 640px) */
+@media (max-width: 639px) {
+  header {
+    padding-top: max(8px, env(safe-area-inset-top)) !important;
+    padding-right: max(10px, env(safe-area-inset-right)) !important;
+    padding-bottom: 4px !important;
+    padding-left: max(10px, env(safe-area-inset-left)) !important;
+  }
+
+  footer {
+    padding-top: 4px !important;
+    padding-right: max(10px, env(safe-area-inset-right)) !important;
+    padding-bottom: max(10px, env(safe-area-inset-bottom)) !important;
+    padding-left: max(10px, env(safe-area-inset-left)) !important;
+  }
+
+  #mute-btn,
+  #settings-btn,
+  #restart-btn,
+  #confirm-drop-btn,
+  #relic-overflow-btn {
+    min-height: 44px !important;
+    min-width: 44px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+
+  #gold-badge,
+  #stability-badge,
+  #floor-num-badge,
+  #ascension-hud-badge,
+  #endless-cycle-badge,
+  #threat-radar-pill {
+    font-size: 12px !important;
+    line-height: 1.25 !important;
+  }
+
+  #tactical-inspector-dock {
+    display: none !important;
+  }
+
+  #bazaar-modal,
+  #difficulty-modal,
+  #settings-modal,
+  #gameover-modal,
+  #boss-chest-modal,
+  #endless-boon-modal,
+  #relic-drawer-sheet {
+    overscroll-behavior: contain !important;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #hand-container > button,
+  #hand-container > .arcane-card,
+  #hand-container > [data-card-id],
+  #tactical-inspector-dock,
+  #relic-drawer-sheet,
+  #threat-radar-pill {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ==========================================================================
+   v69 2-BAR MOBILE PORTRAIT OVERHAUL (< 768px)
+   - Single slim Top Bar (48-52px): Floor, Boss HP, Gold, Stability, Threat, Menu
+   - Contextual Sub-Pill Row (#mobile-context-row): zero truncation, hides if empty
+   - Thumb-Zone Bottom Dock: #mobile-action-tray + unclipped 12px card titles
+   - Run Menu / Pause Sheet (#mobile-run-sheet): consolidates static run metadata
+   ========================================================================== */
+@media (max-width: 767px) {
+  /* Collapse redundant top bars on mobile; content lives in #mobile-run-sheet & #mobile-context-row */
+  #hud-row2-bar,
+  #hud-row25-bar,
+  #abyssal-affix-strip,
+  #status-banner,
+  #mute-btn,
+  #settings-btn,
+  #restart-btn {
+    display: none !important;
+  }
+
+  /* Slim single-row Top Bar: remove crushed 3-line Boss/Telegraph/Topology text block */
+  #hud-top-bar {
+    min-height: 48px;
+    padding: 4px 8px !important;
+    gap: 6px !important;
+  }
+
+  #hud-boss-meta-col > div:not(:first-child),
+  #boss-name-label,
+  #hud-boss-meta-col [data-lucide="info"] {
+    display: none !important;
+  }
+
+  #eval-summary-badge {
+    display: none !important;
+  }
+
+  #boss-info-btn {
+    gap: 6px !important;
+  }
+
+  /* Contextual Sub-Pill Row: horizontally scrollable, zero ellipsis, 0px when empty */
+  #mobile-context-row:empty {
+    display: none !important;
+  }
+
+  #mobile-context-row {
+    padding: 2px 2px;
+    scrollbar-width: none;
+  }
+
+  #mobile-context-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  #mobile-context-row > * {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+    max-width: none !important;
+    text-overflow: clip !important;
+    overflow: visible !important;
+    font-size: 12px !important;
+    line-height: 1.25 !important;
+  }
+
+  /* Thumb-Zone Action Tray above Hand Dock */
+  #mobile-action-tray:empty {
+    display: none !important;
+  }
+
+  #mobile-action-tray #confirm-drop-btn {
+    width: 100%;
+    min-height: 46px !important;
+    font-size: 13px !important;
+    justify-content: center;
+    clip-path: var(--chamfer-hud);
+    border-radius: 0 !important;
+  }
+
+  /* Unwrapped readable inspector above hand */
+  #action-inspector #inspector-name {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    font-size: 13px !important;
+  }
+
+  #action-inspector #inspector-desc {
+    font-size: 12.5px !important;
+    line-height: 1.4 !important;
+    color: var(--vellum) !important;
+  }
+
+  /* Arcane Hand Cards: unclipped 2-line 12px title, hide cramped 9px body desc */
+  #hand-container {
+    gap: 8px !important;
+    padding-bottom: 2px;
+  }
+
+  #hand-container > button,
+  #hand-container > [data-card-id] {
+    min-width: 108px !important;
+    width: 108px !important;
+    min-height: 82px !important;
+    flex-shrink: 0 !important;
+    padding: 7px 8px !important;
+  }
+
+  #hand-container > button .font-display,
+  #hand-container > [data-card-id] .font-display {
+    font-size: 12px !important;
+    line-height: 1.2 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    display: block !important;
+  }
+
+  #hand-container > button p,
+  #hand-container > [data-card-id] p {
+    display: none !important;
+  }
+}
+
+/* Mobile Run Menu / Pause Sheet (#mobile-run-sheet) */
+#mobile-run-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: rgba(8, 7, 6, 0.84);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overscroll-behavior: contain;
+}
+
+#mobile-run-sheet.hidden {
+  display: none !important;
+}
+
+#mobile-run-sheet .run-sheet-surface {
+  width: 100%;
+  max-width: 540px;
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-basalt);
+  background-image:
+    var(--grain-basalt),
+    linear-gradient(180deg, #211D18 0%, #161411 24%, #12100D 100%);
+  background-size: var(--grain-size), 100% 100%;
+  color: var(--vellum);
+  clip-path: var(--chamfer-top-sheet);
+  box-shadow:
+    inset 0 2px 0 rgba(244, 196, 107, 0.34),
+    inset 0 0 0 1px rgba(226, 163, 64, 0.38),
+    0 -14px 36px rgba(0, 0, 0, 0.78);
+  padding-bottom: max(16px, var(--safe-bottom));
+}
+
+/* ==========================================================================
+   v70 ICON-PREDOMINANT MEDALLION ARCHITECTURE
+   - 52-60px centerpiece custom SVG medallions on Arcane Cards
+   - 40-44px icon-only hammered-brass sockets for Gambits & Reserve Tokens
+   - 44-52px Boss/Sentinel Hero Crest in Top Bar
+   - 22-26px HUD Coin, Stability & Mana glyphs
+   - 52-60px pedestal medallions in Bazaar, Boss Chest, Vessel Select & Inspectors
+   ========================================================================== */
+
+/* Boss / Sentinel Hero Crest */
+.c4-crest-hero {
+  width: 46px;
+  height: 46px;
+  background: radial-gradient(circle at 50% 42%, #2B241B 0%, #13110E 78%);
+  clip-path: var(--chamfer-card);
+  box-shadow: inset 0 0 0 1.5px rgba(226, 163, 64, 0.58), 0 4px 12px rgba(0, 0, 0, 0.7);
+}
+
+@media (min-width: 768px) {
+  .c4-crest-hero {
+    width: 52px;
+    height: 52px;
+  }
+}
+
+.c4-crest-art .c4-item-icon,
+.c4-crest-art img {
+  width: 38px !important;
+  height: 38px !important;
+  display: block;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.75));
+}
+
+@media (min-width: 768px) {
+  .c4-crest-art .c4-item-icon,
+  .c4-crest-art img {
+    width: 44px !important;
+    height: 44px !important;
+  }
+}
+
+.c4-crest-floor {
+  position: absolute;
+  bottom: 1px;
+  right: 2px;
+  padding: 1px 4px;
+  background: rgba(14, 13, 11, 0.92);
+  border: 1px solid rgba(226, 163, 64, 0.55);
+  color: var(--brass-bright);
+  font-size: 10px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.c4-crest-eval {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  padding: 0 3px;
+  background: rgba(14, 13, 11, 0.85);
+  color: var(--verdigris-bright);
+  font-size: 8px;
+}
+
+/* HUD Economy & Survival Resource Glyphs (22-26px) */
+#hud-top-bar .c4-item-icon,
+#stability-info-btn .c4-item-icon,
+footer .c4-item-icon {
+  width: 22px;
+  height: 22px;
+  vertical-align: middle;
+}
+
+@media (min-width: 768px) {
+  #hud-top-bar .c4-item-icon,
+  #stability-info-btn .c4-item-icon {
+    width: 25px;
+    height: 25px;
+  }
+}
+
+/* Icon-Only Hammered-Brass Gambit & Reserve Sockets (40-44px) */
+.gambit-relic-pill.c4-medallion-socket,
+.reserve-token-pill.c4-medallion-socket,
+#mobile-context-row .c4-medallion-socket {
+  position: relative;
+  width: 42px !important;
+  height: 42px !important;
+  min-width: 42px !important;
+  min-height: 42px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 40%, #2B241B 0%, #15120F 78%) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  clip-path: var(--chamfer-hud);
+  box-shadow: inset 0 0 0 1.5px rgba(226, 163, 64, 0.52), 0 4px 10px rgba(0, 0, 0, 0.65) !important;
+  transition: transform 120ms var(--ease-mechanical), box-shadow 120ms var(--ease-mechanical);
+}
+
+.reserve-token-pill.c4-medallion-socket {
+  box-shadow: inset 0 0 0 1.5px rgba(59, 179, 165, 0.56), 0 4px 10px rgba(0, 0, 0, 0.65) !important;
+}
+
+.c4-medallion-socket .c4-item-icon,
+.c4-medallion-socket img {
+  width: 34px !important;
+  height: 34px !important;
+  display: block;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.75));
+}
+
+.c4-socket-count {
+  position: absolute;
+  bottom: 1px;
+  right: 2px;
+  padding: 0 4px;
+  background: #0E0D0B;
+  border: 1px solid var(--brass);
+  color: var(--brass-bright);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .c4-medallion-socket:hover {
+    transform: translateY(-2px);
+    box-shadow: inset 0 0 0 1.5px var(--brass-bright), 0 8px 16px rgba(0, 0, 0, 0.75) !important;
+  }
+}
+
+/* Medallion-First Vertical Arcane Cards (52-60px Centerpiece Art) */
+#hand-container > .arcane-card {
+  width: 102px !important;
+  min-width: 102px !important;
+  min-height: 112px !important;
+  padding: 6px 6px 7px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  text-align: center;
+}
+
+@media (min-width: 768px) {
+  #hand-container > .arcane-card {
+    width: 132px !important;
+    min-width: 132px !important;
+    min-height: 146px !important;
+    padding: 8px 8px 9px !important;
+  }
+}
+
+.c4-card-top-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.c4-card-hero-stage {
+  width: 60px;
+  height: 60px;
+  margin: 2px auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 42%, #2B241A 0%, #12100D 76%);
+  clip-path: var(--chamfer-hud);
+  box-shadow: inset 0 0 0 1px rgba(226, 163, 64, 0.42);
+}
+
+.c4-card-hero-stage .c4-item-icon,
+.c4-card-hero-stage img {
+  width: 52px !important;
+  height: 52px !important;
+  display: block;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.78));
+}
+
+@media (min-width: 768px) {
+  .c4-card-hero-stage {
+    width: 72px;
+    height: 72px;
+  }
+  .c4-card-hero-stage .c4-item-icon,
+  .c4-card-hero-stage img {
+    width: 60px !important;
+    height: 60px !important;
+  }
+}
+
+.c4-card-title-clean {
+  font-family: var(--font-display) !important;
+  font-weight: 700;
+  font-size: 11.5px !important;
+  line-height: 1.18 !important;
+  color: var(--vellum);
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .c4-card-title-clean {
+    font-size: 12.5px !important;
+  }
+}
+
+/* Action Inspector, Tactical Inspector Dock, Bazaar, Boss Chest & Vessel Hero Medallions */
+.c4-inspector-medallion .c4-item-icon,
+.c4-inspector-medallion img,
+#tactical-inspector-dock .c4-inspector-crest .c4-item-icon,
+#tactical-inspector-dock .c4-inspector-crest img {
+  width: 52px !important;
+  height: 52px !important;
+  display: block;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.78));
+}
+
+#difficulty-modal .c4-item-icon-lg,
+#difficulty-modal .c4-item-icon-xl {
+  width: 48px !important;
+  height: 48px !important;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.75));
+}
+
+/* ==========================================================================
+   v71 UNIFORM ARCANE CARD HEIGHT FIX
+   ========================================================================== */
+#hand-container {
+  align-items: stretch !important;
+}
+
+#hand-container > .arcane-card {
+  height: 132px !important;
+  min-height: 132px !important;
+  max-height: 132px !important;
+}
+
+@media (min-width: 768px) {
+  #hand-container > .arcane-card {
+    height: 158px !important;
+    min-height: 158px !important;
+    max-height: 158px !important;
+  }
+}
+
+.c4-card-title-clean {
+  min-height: 36px;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+/* ==========================================================================
+   v72 CTA HIGHLIGHTS, MOBILE DROP REMOVAL & DELVER SELECTION POLISH
+   ========================================================================== */
+
+/* Vivid Highlighted Primary CTAs (Matching SPIN FREE!) */
+#next-floor-btn,
+#charge-spin-btn,
+#confirm-loadout-start-btn,
+#retry-floor-btn {
+  background-color: #f97316 !important;
+  background-image: linear-gradient(90deg, #fbbf24 0%, #f97316 54%, #f43f5e 100%) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  clip-path: none !important;
+  border-radius: 0.75rem !important;
+  color: #0E0D0B !important;
+  font-family: var(--font-display) !important;
+  font-weight: 700 !important;
+  border-color: rgba(254, 240, 138, 0.72) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 6px 22px rgba(249, 115, 22, 0.36) !important;
+}
+
+/* Deep dark obsidian scrim behind Game Over and all full-screen modals */
+#gameover-modal,
+#bazaar-modal,
+#roulette-modal,
+#boss-chest-modal,
+#difficulty-modal,
+#settings-modal,
+#endless-boon-modal {
+  background-color: rgba(8, 7, 6, 0.88) !important;
+}
+
+#next-floor-btn:disabled,
+#charge-spin-btn:disabled {
+  opacity: 0.45;
+  filter: grayscale(0.4);
+}
+
+/* Unhighlighted Secondary Game Over Button (Start Fresh Run) */
+#new-ascension-btn {
+  background-color: var(--bg-basalt-elev) !important;
+  background-image: var(--grain-basalt) !important;
+  color: var(--vellum) !important;
+  border: 1px solid rgba(226, 163, 64, 0.3) !important;
+  box-shadow: var(--brass-bevel-hud) !important;
+}
+
+/* Remove Drop Col button completely on mobile view (< 768px) */
+@media (max-width: 767px) {
+  #confirm-drop-btn,
+  #mobile-action-tray {
+    display: none !important;
+  }
+}
+
+/* Delver Selection: Larger Vessel medallions & larger Difficulty titles/icons */
+.c4-vessel-pill-art .c4-item-icon,
+.c4-vessel-pill-art img {
+  width: 34px !important;
+  height: 34px !important;
+  display: block;
+}
+
+.diff-select-card-clean .diff-card-title {
+  font-size: 15px !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0.04em;
+}
+
+.diff-select-card-clean .diff-card-title .c4-item-icon,
+.diff-select-card-clean .diff-card-title img {
+  width: 24px !important;
+  height: 24px !important;
+  flex-shrink: 0;
+}

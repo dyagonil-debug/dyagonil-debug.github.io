@@ -22,9 +22,23 @@ const camState = {
   targetPhi: 1.5
 };
 
+camera.position.set(
+  camState.baseRadius * Math.sin(camState.phi) * Math.sin(camState.theta),
+  camState.baseRadius * Math.cos(camState.phi) + 0.35,
+  camState.baseRadius * Math.sin(camState.phi) * Math.cos(camState.theta)
+);
+camera.lookAt(0, 0.25, 0);
+
+let cachedWinW = typeof window !== 'undefined' ? (window.innerWidth || 1280) : 1280;
+let cachedWinH = typeof window !== 'undefined' ? (window.innerHeight || 900) : 900;
+
 function updateCameraAspect() {
-  const w = Math.max(300, container.clientWidth || window.innerWidth || 375);
-  const h = Math.max(400, container.clientHeight || window.innerHeight || 667);
+  const rawW = window.innerWidth || document.documentElement.clientWidth || 375;
+  const rawH = window.innerHeight || document.documentElement.clientHeight || 667;
+  const w = Math.max(300, container.clientWidth || rawW);
+  const h = Math.max(400, container.clientHeight || rawH);
+  cachedWinW = w;
+  cachedWinH = h;
   const aspect = w / h;
   camera.aspect = aspect;
 
@@ -148,13 +162,145 @@ const enchantMaterials = {
 const enchantGroup = new THREE.Group();
 boardGroup.add(enchantGroup);
 
+const THREE_TEXTURE_MAP_KEYS = [
+  'map',
+  'alphaMap',
+  'aoMap',
+  'bumpMap',
+  'displacementMap',
+  'emissiveMap',
+  'envMap',
+  'lightMap',
+  'metalnessMap',
+  'normalMap',
+  'roughnessMap',
+  'specularMap',
+  'gradientMap',
+  'matcap',
+  'clearcoatMap',
+  'clearcoatNormalMap',
+  'clearcoatRoughnessMap',
+  'transmissionMap'
+];
+
+function markSharedThreeResource(res) {
+  if (!res || typeof res !== 'object') return res;
+  res._c4Shared = true;
+  if (res.isMaterial || typeof res.dispose === 'function') {
+    for (let i = 0; i < THREE_TEXTURE_MAP_KEYS.length; i++) {
+      const tex = res[THREE_TEXTURE_MAP_KEYS[i]];
+      if (tex && typeof tex === 'object') {
+        tex._c4Shared = true;
+      }
+    }
+    if (res.uniforms && typeof res.uniforms === 'object') {
+      const uKeys = Object.keys(res.uniforms);
+      for (let i = 0; i < uKeys.length; i++) {
+        const uVal = res.uniforms[uKeys[i]] && res.uniforms[uKeys[i]].value;
+        if (uVal && typeof uVal === 'object' && uVal.isTexture) {
+          uVal._c4Shared = true;
+        }
+      }
+    }
+  }
+  return res;
+}
+
+function markSharedThreeTree(root) {
+  if (!root || typeof root !== 'object') return root;
+  root._c4Shared = true;
+  if (root.geometry) markSharedThreeResource(root.geometry);
+  if (root.material) {
+    if (Array.isArray(root.material)) {
+      for (let i = 0; i < root.material.length; i++) {
+        markSharedThreeResource(root.material[i]);
+      }
+    } else {
+      markSharedThreeResource(root.material);
+    }
+  }
+  if (Array.isArray(root.children)) {
+    for (let i = 0; i < root.children.length; i++) {
+      markSharedThreeTree(root.children[i]);
+    }
+  }
+  return root;
+}
+
+function disposeThreeMaterial(mat, disposedSet) {
+  if (!mat || typeof mat !== 'object' || mat._c4Shared || disposedSet.has(mat)) return;
+  disposedSet.add(mat);
+  for (let i = 0; i < THREE_TEXTURE_MAP_KEYS.length; i++) {
+    const tex = mat[THREE_TEXTURE_MAP_KEYS[i]];
+    if (tex && typeof tex === 'object' && !tex._c4Shared && !disposedSet.has(tex)) {
+      disposedSet.add(tex);
+      if (typeof tex.dispose === 'function') {
+        tex.dispose();
+      }
+    }
+  }
+  if (mat.uniforms && typeof mat.uniforms === 'object') {
+    const uKeys = Object.keys(mat.uniforms);
+    for (let i = 0; i < uKeys.length; i++) {
+      const tex = mat.uniforms[uKeys[i]] && mat.uniforms[uKeys[i]].value;
+      if (tex && typeof tex === 'object' && tex.isTexture && !tex._c4Shared && !disposedSet.has(tex)) {
+        disposedSet.add(tex);
+        if (typeof tex.dispose === 'function') {
+          tex.dispose();
+        }
+      }
+    }
+  }
+  if (typeof mat.dispose === 'function') {
+    mat.dispose();
+  }
+}
+
+function disposeThreeObjectTree(root, disposedSet = new Set()) {
+  if (!root || typeof root !== 'object' || root._c4Persistent) return;
+  if (Array.isArray(root.children)) {
+    for (let i = root.children.length - 1; i >= 0; i--) {
+      disposeThreeObjectTree(root.children[i], disposedSet);
+    }
+  }
+  if (root.geometry && !root.geometry._c4Shared && !disposedSet.has(root.geometry)) {
+    disposedSet.add(root.geometry);
+    if (typeof root.geometry.dispose === 'function') {
+      root.geometry.dispose();
+    }
+  }
+  if (root.material) {
+    if (Array.isArray(root.material)) {
+      for (let i = 0; i < root.material.length; i++) {
+        disposeThreeMaterial(root.material[i], disposedSet);
+      }
+    } else {
+      disposeThreeMaterial(root.material, disposedSet);
+    }
+  }
+  if (root.isLight && root.shadow && root.shadow.map && !root.shadow.map._c4Shared && !disposedSet.has(root.shadow.map)) {
+    disposedSet.add(root.shadow.map);
+    if (typeof root.shadow.map.dispose === 'function') {
+      root.shadow.map.dispose();
+    }
+    root.shadow.map = null;
+  }
+}
+
 function clearThreeGroup(group) {
-  while (group.children.length > 0) {
-    group.remove(group.children[0]);
+  if (!group || !Array.isArray(group.children)) return;
+  const disposedSet = new Set();
+  for (let i = group.children.length - 1; i >= 0; i--) {
+    const child = group.children[i];
+    if (child && child._c4Persistent) continue;
+    group.remove(child);
+    disposeThreeObjectTree(child, disposedSet);
   }
 }
 
 const CYLINDER_RADIUS = 4.35;
+const cylBotCrownGeo = markSharedThreeResource(new THREE.TorusGeometry(CYLINDER_RADIUS, 0.14, 14, 64));
+const cylTopCrownGeo = markSharedThreeResource(new THREE.TorusGeometry(CYLINDER_RADIUS, 0.11, 14, 64));
 const cylinderColFrameGroups = [];
 
 function getCylinderColumnAngle(col) {
@@ -182,11 +328,55 @@ function getCylinderColumnScreenXOrder(colsArray) {
   return [...colsArray].sort((a, b) => Math.sin(getCylinderColumnAngle(a)) - Math.sin(getCylinderColumnAngle(b)));
 }
 
-function getCylinderCellWorldCoords(r, c, radialInset = 0) {
-  const theta = getCylinderColumnAngle(c);
+const _cylTrigCache = {
+  angle: NaN,
+  cols: 0,
+  sin: new Float64Array(16),
+  cos: new Float64Array(16),
+  theta: new Float64Array(16)
+};
+
+function ensureCylinderTrigCache() {
+  const totalCols = (typeof CYLINDER_COLS === 'number') ? CYLINDER_COLS : 12;
+  const rot = (typeof state !== 'undefined' && state && Number.isFinite(state.cylinderAngle))
+    ? state.cylinderAngle
+    : 0;
+  if (_cylTrigCache.angle === rot && _cylTrigCache.cols === totalCols) return _cylTrigCache;
+  _cylTrigCache.angle = rot;
+  _cylTrigCache.cols = totalCols;
+  for (let i = 0; i < totalCols; i++) {
+    const th = (i / totalCols) * Math.PI * 2 + rot;
+    _cylTrigCache.theta[i] = th;
+    _cylTrigCache.sin[i] = Math.sin(th);
+    _cylTrigCache.cos[i] = Math.cos(th);
+  }
+  return _cylTrigCache;
+}
+
+function getCylinderCellWorldCoords(r, c, radialInset = 0, out = null) {
   const rad = CYLINDER_RADIUS - radialInset;
-  const sinT = Math.sin(theta);
-  const cosT = Math.cos(theta);
+  let theta;
+  let sinT;
+  let cosT;
+  if (Number.isInteger(c) && c >= 0 && c < 16) {
+    const cache = ensureCylinderTrigCache();
+    theta = cache.theta[c];
+    sinT = cache.sin[c];
+    cosT = cache.cos[c];
+  } else {
+    theta = getCylinderColumnAngle(c);
+    sinT = Math.sin(theta);
+    cosT = Math.cos(theta);
+  }
+  if (out) {
+    out.x = rad * sinT;
+    out.y = START_Y + r * CELL_SPACING;
+    out.z = -rad * cosT;
+    out.rotY = -theta;
+    out.cosT = cosT;
+    out.sinT = sinT;
+    return out;
+  }
   return {
     x: rad * sinT,
     y: START_Y + r * CELL_SPACING,
@@ -207,18 +397,12 @@ function rebuild3DBoardGeometry(mask) {
   }
 
   if (isCyl) {
-    const botCrown = new THREE.Mesh(
-      new THREE.TorusGeometry(CYLINDER_RADIUS, 0.14, 14, 64),
-      brassInlayMat
-    );
+    const botCrown = new THREE.Mesh(cylBotCrownGeo, brassInlayMat);
     botCrown.rotation.x = Math.PI / 2;
     botCrown.position.set(0, START_Y - CELL_SPACING * 0.5 - 0.12, 0);
     dynamicFrameGroup.add(botCrown);
 
-    const topCrown = new THREE.Mesh(
-      new THREE.TorusGeometry(CYLINDER_RADIUS, 0.11, 14, 64),
-      brassInlayMat
-    );
+    const topCrown = new THREE.Mesh(cylTopCrownGeo, brassInlayMat);
     topCrown.rotation.x = Math.PI / 2;
     topCrown.position.set(0, START_Y + (ROWS - 0.5) * CELL_SPACING + 0.12, 0);
     dynamicFrameGroup.add(topCrown);
@@ -1782,9 +1966,11 @@ function updateCavernAesthetics() {
     scene.fog.density = baseProfile.fogDensity;
   }
 
+  const perfBoost = (typeof isPerformanceMode === 'function' && isPerformanceMode()) ? 0.20 : 0.0;
+  cavernAestheticState.bossChasmBoost = (isBoss ? 1.1 : 0) + (bossWounded ? 0.9 : 0);
   if (ambientLight && ambientLight.color && typeof ambientLight.color.setHex === 'function') {
     ambientLight.color.setHex(baseProfile.ambientColor);
-    ambientLight.intensity = baseProfile.ambientIntensity;
+    ambientLight.intensity = Math.min(0.85, baseProfile.ambientIntensity + perfBoost);
   }
 
   amberLanternLight.color.setHex(keyLeft);
@@ -1844,7 +2030,7 @@ function updateCavernAesthetics() {
     }
     if (ambientLight && ambientLight.color && typeof ambientLight.color.setHex === 'function') {
       ambientLight.color.setHex(0xe0e7ff);
-      ambientLight.intensity = 0.66;
+      ambientLight.intensity = Math.min(0.85, 0.66 + perfBoost);
     }
     amberLanternLight.color.setHex(0xfde047);
     tealBiolumLight.color.setHex(0x38bdf8);
@@ -1916,8 +2102,34 @@ function updateCavernAnimation(elapsed) {
       0.65 * Math.pow(Math.max(0, Math.sin(elapsed * prof.pulseSpeed - 0.65)), 6)
     : (0.5 + 0.5 * Math.sin(elapsed * prof.pulseSpeed));
 
-  cavernChasmLight.intensity = prof.chasmIntensity + heartbeatWave * (0.9 + tier * 0.55) + surge * 3.5;
+  cavernChasmLight.intensity = prof.chasmIntensity + (cavernAestheticState.bossChasmBoost || 0) + heartbeatWave * (0.9 + tier * 0.55) + surge * 3.5;
   cavernVaultLight.intensity = 1.6 + heartbeatWave * 0.8 + cavernAestheticState.lightningFlash * 4.2;
+
+  if (!cavernEnvGroup.visible) {
+    if (etherealPlaneGroup.visible) {
+      etherealAstrolabeRings.forEach((rObj) => {
+        rObj.mesh.rotation.x += 0.0035 * rObj.speedX;
+        rObj.mesh.rotation.y += 0.0045 * rObj.speedY;
+        rObj.mesh.rotation.z += 0.0030 * rObj.speedZ;
+      });
+      etherealHypercubes.forEach((hc) => {
+        hc.group.position.y = hc.baseY + Math.sin(elapsed * 1.4 + hc.phase) * 0.55;
+        hc.outer.rotation.set(elapsed * 0.85 + hc.phase, elapsed * 1.1, 0);
+        hc.inner.rotation.set(-elapsed * 1.3, -elapsed * 0.95, elapsed * 0.7);
+        hc.core.rotation.y = elapsed * 2.4;
+      });
+      const eArr = etherealStarGeo.attributes.position.array;
+      if (eArr) {
+        for (let i = 0; i < etherealStarCount; i++) {
+          const i3 = i * 3;
+          eArr[i3 + 1] += 0.018;
+          if (eArr[i3 + 1] > 13.0) eArr[i3 + 1] = -13.0;
+        }
+        etherealStarGeo.attributes.position.needsUpdate = true;
+      }
+    }
+    return;
+  }
 
   // 2. Sway Suspended Wrought-Iron Braziers
   const swaySpeed = 1.35 + tier * 0.45;
@@ -1956,8 +2168,9 @@ function updateCavernAnimation(elapsed) {
 
   // 5. Animate Post-Boss 2 Eldritch Watcher Eyes (Blinking + Board Tracking)
   if (eldritchWatchersGroup.visible) {
+    const centerCol = ((typeof COLS === 'number' ? COLS : 7) - 1) * 0.5;
     const aimX = (typeof state !== 'undefined' && state && state.previewCol >= 0)
-      ? ((state.previewCol - 3) * 0.08)
+      ? Math.max(-0.28, Math.min(0.28, ((state.previewCol - centerCol) / Math.max(1, centerCol)) * 0.24))
       : Math.sin(elapsed * 0.8) * 0.12;
     eldritchWatchers.forEach((w) => {
       w.auraRing.rotation.z = elapsed * (0.8 + tier * 0.4) + w.phase;
@@ -2107,9 +2320,10 @@ updateCavernAesthetics();
 const columnHitboxes = [];
 const invisibleMat = new THREE.MeshBasicMaterial({ visible: false });
 const TOTAL_HITBOX_COLS = typeof MAX_COLS !== 'undefined' ? MAX_COLS : 12;
+const colHitboxGeo = new THREE.BoxGeometry(CELL_SPACING * 1.12, BOARD_H + 2.5, 1.6);
 for (let c = 0; c < TOTAL_HITBOX_COLS; c++) {
   const x = START_X + c * CELL_SPACING;
-  const hitBox = new THREE.Mesh(new THREE.BoxGeometry(CELL_SPACING * 1.12, BOARD_H + 2.5, 1.6), invisibleMat);
+  const hitBox = new THREE.Mesh(colHitboxGeo, invisibleMat);
   hitBox.position.set(x, START_Y + (BOARD_H - CELL_SPACING) / 2 + 0.3, 0);
   hitBox.userData = { col: c };
   boardGroup.add(hitBox);
@@ -2151,6 +2365,10 @@ const winGlowMat = new THREE.MeshStandardMaterial({
 });
 
 function getTokenMaterial(type) {
+  if (typeof state !== 'undefined' && state && state.duelMode && state.duelMode.active && state.duelMode.activeSeat === 1) {
+    if (type === PLAYER) return aiMat;
+    if (type === AI) return playerMat;
+  }
   if (type === AI) return aiMat;
   if (type === STONE) return stoneMat;
   if (type === WILD) return wildMat;
@@ -2159,6 +2377,48 @@ function getTokenMaterial(type) {
 
 const tokensGroup = new THREE.Group();
 boardGroup.add(tokensGroup);
+
+// Protect all persistent shared Three.js geometries, materials, textures & cavern backdrop meshes
+[
+  woodTex,
+  carvedWoodMat,
+  brassInlayMat,
+  bedrockPedestalMat,
+  invisibleMat,
+  colHighlightMat,
+  ghostMat,
+  playerMat,
+  aiMat,
+  stoneMat,
+  wildMat,
+  winGlowMat,
+  ringGeo,
+  enchantRingGeo,
+  tokenInnerRingGeo,
+  cellStrutHGeo,
+  cellStrutVGeo,
+  bedrockBlockGeo,
+  bedrockCapGeo,
+  cylBotCrownGeo,
+  cylTopCrownGeo,
+  colHitboxGeo,
+  colHighlightGeo,
+  tokenGeo,
+  tesseractGoldMat,
+  tesseractCrimsonMat,
+  tesseractShatteredMat,
+  ...Object.values(enchantMaterials)
+].forEach(markSharedThreeResource);
+markSharedThreeTree(scene);
+
+if (typeof window !== 'undefined') {
+  Object.assign(window, {
+    markSharedThreeResource,
+    markSharedThreeTree,
+    disposeThreeObjectTree,
+    clearThreeGroup
+  });
+}
 
 // ============================================================================
 // BOARD INITIALIZATION & 3D SLOT ENCHANTMENTS
@@ -2195,7 +2455,8 @@ function generateSlotEnchantments() {
   }
 
   const floorBonus = Math.floor(state.floorIdx / 2);
-  const totalEnchants = Math.min(18, state.persistentEnchantCount + floorBonus + (state.nextFloorModifiers.bonusEnchantSlots || 0));
+  const helmetSlotBonus = (typeof hasGambit === 'function' && hasGambit('miner_helmet')) ? 1 : 0;
+  const totalEnchants = Math.min(20, state.persistentEnchantCount + floorBonus + helmetSlotBonus + (state.nextFloorModifiers.bonusEnchantSlots || 0));
   const picked = shuffle(coords).slice(0, totalEnchants);
   const types = state.floorIdx < 2
     ? [ENCHANT_TYPES.GILDED, ENCHANT_TYPES.SPICE]
@@ -2211,7 +2472,7 @@ function generateSlotEnchantments() {
   if (hasGambit('amber_flea')) {
     const remainingGilded = coords.filter(([r, c]) => state.enchantGrid[r][c] === ENCHANT_TYPES.NONE);
     if (remainingGilded.length > 0) {
-      const [gr, gc] = remainingGilded[Math.floor(Math.random() * remainingGilded.length)];
+      const [gr, gc] = remainingGilded[Math.floor(gameRandom() * remainingGilded.length)];
       state.enchantGrid[gr][gc] = ENCHANT_TYPES.GILDED;
       addEnchantRingMesh(gr, gc, ENCHANT_TYPES.GILDED);
     }
@@ -2221,19 +2482,73 @@ function generateSlotEnchantments() {
   if (hasGambit('sacred_heart_prism')) {
     const remaining = coords.filter(([r, c]) => state.enchantGrid[r][c] === ENCHANT_TYPES.NONE);
     if (remaining.length > 0) {
-      const [ar, ac] = remaining[Math.floor(Math.random() * remaining.length)];
+      const [ar, ac] = remaining[Math.floor(gameRandom() * remaining.length)];
       state.enchantGrid[ar][ac] = ENCHANT_TYPES.AMPLIFIER;
       addEnchantRingMesh(ar, ac, ENCHANT_TYPES.AMPLIFIER);
     }
+  }
+
+  // Charcoal Spore Respirator (+1 Web Slot) & Venomous Brood Brooch (+2 Web Slots)
+  const extraWebCount = (hasGambit('spore_filter') ? 1 : 0) + (hasGambit('spider_brooch') ? 2 : 0);
+  for (let wIdx = 0; wIdx < extraWebCount; wIdx++) {
+    const remWeb = coords.filter(([r, c]) => state.enchantGrid[r][c] === ENCHANT_TYPES.NONE);
+    if (remWeb.length === 0) break;
+    const [wr, wc] = remWeb[Math.floor(gameRandom() * remWeb.length)];
+    state.enchantGrid[wr][wc] = ENCHANT_TYPES.WEB;
+    addEnchantRingMesh(wr, wc, ENCHANT_TYPES.WEB);
+  }
+
+  // Sovereign's Astral Crown: Guarantees +1 extra Gilded Slot & +1 extra Volatile Spice Slot
+  if (hasGambit('crown_of_magnificence')) {
+    const remG = coords.filter(([r, c]) => state.enchantGrid[r][c] === ENCHANT_TYPES.NONE);
+    if (remG.length > 0) {
+      const [gr, gc] = remG[Math.floor(gameRandom() * remG.length)];
+      state.enchantGrid[gr][gc] = ENCHANT_TYPES.GILDED;
+      addEnchantRingMesh(gr, gc, ENCHANT_TYPES.GILDED);
+    }
+    const remS = coords.filter(([r, c]) => state.enchantGrid[r][c] === ENCHANT_TYPES.NONE);
+    if (remS.length > 0) {
+      const [sr, sc] = remS[Math.floor(gameRandom() * remS.length)];
+      state.enchantGrid[sr][sc] = ENCHANT_TYPES.SPICE;
+      addEnchantRingMesh(sr, sc, ENCHANT_TYPES.SPICE);
+    }
+  }
+
+  // Daily Mutator Enchanted Slot Injections
+  if (typeof hasRunMutator === 'function') {
+    const spawnExtraMutatorRings = (count, targetType) => {
+      for (let i = 0; i < count; i++) {
+        const rem = coords.filter(([r, c]) => state.enchantGrid[r][c] === ENCHANT_TYPES.NONE);
+        if (rem.length === 0) break;
+        const [mr, mc] = rem[Math.floor(gameRandom() * rem.length)];
+        state.enchantGrid[mr][mc] = targetType;
+        addEnchantRingMesh(mr, mc, targetType);
+      }
+    };
+    if (hasRunMutator('gilded_veins')) spawnExtraMutatorRings(2, ENCHANT_TYPES.GILDED);
+    if (hasRunMutator('volatile_strata')) spawnExtraMutatorRings(2, ENCHANT_TYPES.SPICE);
+    if (hasRunMutator('arachnid_nest')) spawnExtraMutatorRings(2, ENCHANT_TYPES.WEB);
+    if (hasRunMutator('prismatic_convergence')) spawnExtraMutatorRings(1, ENCHANT_TYPES.AMPLIFIER);
   }
 
   // The Paradox Innate Passive (Prismatic Anomaly): Upgrades 1 slot per floor into a Wild Amplifier Slot
   if (typeof state !== 'undefined' && state && state.loadoutId === 'paradox') {
     const nonAmp = coords.filter(([r, c]) => state.enchantGrid[r][c] !== ENCHANT_TYPES.AMPLIFIER);
     if (nonAmp.length > 0) {
-      const [pr, pc] = nonAmp[Math.floor(Math.random() * nonAmp.length)];
+      const [pr, pc] = nonAmp[Math.floor(gameRandom() * nonAmp.length)];
+      const prevType = state.enchantGrid[pr][pc];
       state.enchantGrid[pr][pc] = ENCHANT_TYPES.AMPLIFIER;
-      rebuildEnchantmentRings();
+      if (prevType === ENCHANT_TYPES.NONE) {
+        addEnchantRingMesh(pr, pc, ENCHANT_TYPES.AMPLIFIER);
+      } else {
+        const existing = enchantGroup.children.find((m) => m.userData && m.userData.row === pr && m.userData.col === pc);
+        if (existing) {
+          existing.material = enchantMaterials[ENCHANT_TYPES.AMPLIFIER];
+          existing.userData.eType = ENCHANT_TYPES.AMPLIFIER;
+        } else {
+          addEnchantRingMesh(pr, pc, ENCHANT_TYPES.AMPLIFIER);
+        }
+      }
     }
   }
 }
@@ -2307,18 +2622,27 @@ function rebuildEnchantmentRings() {
 }
 
 
+let _planarHitboxesSynced = true;
+const _cylScratch = { x: 0, y: 0, z: 0, rotY: 0, cosT: 1, sinT: 0 };
+
 function updateCylindricalBoardTransforms(dt = 0) {
   if (typeof state === 'undefined' || !state) return;
   if (!state.isCylinderPhase) {
-    for (let c = 0; c < columnHitboxes.length; c++) {
-      const hb = columnHitboxes[c];
-      if (!hb) continue;
-      hb.position.set(START_X + c * CELL_SPACING, START_Y + (BOARD_H - CELL_SPACING) / 2 + 0.3, 0);
-      hb.rotation.set(0, 0, 0);
+    if (!_planarHitboxesSynced) {
+      _planarHitboxesSynced = true;
+      boardGroup.position.y = 0;
+      for (let c = 0; c < columnHitboxes.length; c++) {
+        const hb = columnHitboxes[c];
+        if (!hb) continue;
+        hb.position.set(START_X + c * CELL_SPACING, START_Y + (BOARD_H - CELL_SPACING) / 2 + 0.3, 0);
+        hb.rotation.set(0, 0, 0);
+      }
+      colHighlightMesh.rotation.set(0, 0, 0);
+      ghostToken.rotation.y = 0;
     }
-    colHighlightMesh.rotation.set(0, 0, 0);
     return;
   }
+  _planarHitboxesSynced = false;
 
   if (!state.isCylinderRotationPaused && !state.isCylinderLowering && dt > 0) {
     const speed = Number.isFinite(state.cylinderAutoRotateSpeed) ? state.cylinderAutoRotateSpeed : 0.38;
@@ -2331,7 +2655,7 @@ function updateCylindricalBoardTransforms(dt = 0) {
   for (let c = 0; c < cylinderColFrameGroups.length; c++) {
     const colGrp = cylinderColFrameGroups[c];
     if (!colGrp) continue;
-    const pos = getCylinderCellWorldCoords(0, c, 0);
+    const pos = getCylinderCellWorldCoords(0, c, 0, _cylScratch);
     colGrp.position.set(pos.x, 0, pos.z);
     colGrp.rotation.set(0, pos.rotY, 0);
     colGrp.visible = isCylinderColumnVisible(c);
@@ -2341,34 +2665,44 @@ function updateCylindricalBoardTransforms(dt = 0) {
     const hb = columnHitboxes[c];
     if (!hb) continue;
     if (c < COLS) {
-      const pos = getCylinderCellWorldCoords(0, c, 0);
+      const pos = getCylinderCellWorldCoords(0, c, 0, _cylScratch);
       hb.position.set(pos.x, START_Y + (BOARD_H - CELL_SPACING) / 2 + 0.3, pos.z);
       hb.rotation.set(0, pos.rotY, 0);
     }
   }
 
-  enchantGroup.children.forEach((ring) => {
-    if (!ring || !ring.userData || typeof ring.userData.col !== 'number') return;
+  const rings = enchantGroup.children;
+  for (let i = 0, len = rings.length; i < len; i++) {
+    const ring = rings[i];
+    if (!ring || !ring.userData || typeof ring.userData.col !== 'number') continue;
     const { row, col } = ring.userData;
-    const pos = getCylinderCellWorldCoords(row, col, 0.39);
+    const pos = getCylinderCellWorldCoords(row, col, 0.39, _cylScratch);
     ring.position.set(pos.x, pos.y, pos.z);
     ring.rotation.set(0, pos.rotY, 0);
     ring.visible = isCylinderColumnVisible(col);
-  });
+  }
 
-  tokensGroup.children.forEach((mesh) => {
-    if (!mesh || !mesh.userData || typeof mesh.userData.col !== 'number') return;
+  const tokenChildren = tokensGroup.children;
+  for (let i = 0, len = tokenChildren.length; i < len; i++) {
+    const mesh = tokenChildren[i];
+    if (!mesh || !mesh.userData || typeof mesh.userData.col !== 'number') continue;
     const d = mesh.userData;
     if (d.freefall) {
       mesh.visible = true;
-      return;
+      continue;
     }
-    const pos = getCylinderCellWorldCoords(d.row, d.col, 0);
+    const pos = getCylinderCellWorldCoords(d.row, d.col, 0, _cylScratch);
+    d.targetX = pos.x;
+    d.targetZ = pos.z;
+    d.targetRotY = pos.rotY;
+    if (d.vfxControlled) {
+      continue;
+    }
     mesh.position.x = pos.x;
     mesh.position.z = pos.z;
     mesh.rotation.y = pos.rotY;
-    mesh.visible = isCylinderColumnVisible(d.col) || !!d.vfxControlled;
-  });
+    mesh.visible = isCylinderColumnVisible(d.col);
+  }
 
   if (state.previewCol >= 0 && state.previewCol < COLS) {
     if (!isCylinderColumnInteractive(state.previewCol)) {
@@ -2376,13 +2710,13 @@ function updateCylindricalBoardTransforms(dt = 0) {
         updateColumnPreviewVisual(-1);
       }
     } else {
-      const hPos = getCylinderCellWorldCoords(0, state.previewCol, 0.08);
+      const hPos = getCylinderCellWorldCoords(0, state.previewCol, 0.08, _cylScratch);
       colHighlightMesh.position.set(hPos.x, START_Y + (BOARD_H - CELL_SPACING) / 2, hPos.z);
       colHighlightMesh.rotation.set(0, hPos.rotY, 0);
       if (ghostToken.visible && typeof aiEngine !== 'undefined') {
         const availRow = aiEngine.getAvailableRow(state.board, state.previewCol);
         if (availRow !== -1) {
-          const gPos = getCylinderCellWorldCoords(availRow, state.previewCol, 0.08);
+          const gPos = getCylinderCellWorldCoords(availRow, state.previewCol, 0.08, _cylScratch);
           ghostToken.position.set(gPos.x, gPos.y, gPos.z);
           ghostToken.rotation.y = gPos.rotY;
         }
@@ -2427,9 +2761,6 @@ function applySceneGraphicsQuality() {
   // 4. Boost ambient light slightly in Performance Mode to compensate for disabled rim/vault lights
   if (typeof updateCavernAesthetics === 'function') {
     updateCavernAesthetics();
-  }
-  if (perf && typeof ambientLight !== 'undefined' && ambientLight) {
-    ambientLight.intensity = Math.min(0.85, (ambientLight.intensity || 0.4) + 0.20);
   }
 
   // 5. Rebuild board frame & token meshes if a board is currently active so draw-call reduction takes effect immediately

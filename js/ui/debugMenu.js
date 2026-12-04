@@ -190,7 +190,7 @@ function renderDebugMenu() {
             btn.className = `py-1.5 px-2 rounded-xl border text-[10px] font-bold transition active:scale-95 ${
                 active ? 'bg-amber-400 text-stone-950 border-amber-200 shadow-md' : 'bg-stone-900 text-slate-300 border-white/10'
             }`;
-            btn.textContent = tier.shortBadge;
+            btn.innerHTML = tier.shortBadge;
             btn.addEventListener('click', () => {
                 sfx.playHoverTick();
                 debugLoadout.difficulty = tier.id;
@@ -370,6 +370,14 @@ function renderDebugMenu() {
 }
 
 function launchDebugRunWithLoadout() {
+    if (typeof isDuelModeActive === 'function' && isDuelModeActive()) {
+        if (typeof exitDuelModeToTitle === 'function') exitDuelModeToTitle();
+    }
+    if (typeof runPersistence !== 'undefined' && runPersistence && typeof runPersistence.clearSavedRun === 'function') {
+        runPersistence.clearSavedRun();
+    }
+    state.runMode = 'standard';
+    state.activeMutators = [];
     sfx.playCardChime();
     triggerHaptic([25, 30, 50]);
 
@@ -438,11 +446,19 @@ function bindDebugMenuControlsOnce() {
             sfx.playHoverTick();
             const stat = btn.getAttribute('data-stat');
             const delta = parseInt(btn.getAttribute('data-delta'), 10);
-            if (stat === 'gold') debugLoadout.gold = Math.max(0, Math.min(999, debugLoadout.gold + delta));
-            else if (stat === 'maxMana') debugLoadout.maxMana = Math.max(1, Math.min(10, debugLoadout.maxMana + delta));
-            else if (stat === 'handSize') debugLoadout.handSize = Math.max(1, Math.min(5, debugLoadout.handSize + delta));
-            else if (stat === 'enchants') debugLoadout.persistentEnchantCount = Math.max(0, Math.min(18, debugLoadout.persistentEnchantCount + delta));
-            renderDebugMenu();
+            if (stat === 'gold') {
+                debugLoadout.gold = Math.max(0, Math.min(999, debugLoadout.gold + delta));
+                document.getElementById('dbg-val-gold').textContent = `$${debugLoadout.gold}`;
+            } else if (stat === 'maxMana') {
+                debugLoadout.maxMana = Math.max(1, Math.min(10, debugLoadout.maxMana + delta));
+                document.getElementById('dbg-val-mana').textContent = debugLoadout.maxMana;
+            } else if (stat === 'handSize') {
+                debugLoadout.handSize = Math.max(1, Math.min(5, debugLoadout.handSize + delta));
+                document.getElementById('dbg-val-hand').textContent = debugLoadout.handSize;
+            } else if (stat === 'enchants') {
+                debugLoadout.persistentEnchantCount = Math.max(0, Math.min(18, debugLoadout.persistentEnchantCount + delta));
+                document.getElementById('dbg-val-enchants').textContent = debugLoadout.persistentEnchantCount;
+            }
         });
     });
 
@@ -501,8 +517,16 @@ function bindDebugMenuControlsOnce() {
         renderDebugMenu();
     });
 
-    // Launch CTA
+    // Launch CTA & Modal Close Controls (guaranteed bound even if opened before Title tokens)
     document.getElementById('dbg-launch-run-btn').addEventListener('click', launchDebugRunWithLoadout);
+    document.getElementById('close-debug-menu-btn')?.addEventListener('click', () => { sfx.playHoverTick(); closeDebugMenuModal(); });
+    document.getElementById('done-debug-menu-btn')?.addEventListener('click', () => { sfx.playHoverTick(); closeDebugMenuModal(); });
+    document.getElementById('debug-menu-modal')?.addEventListener('click', (e) => {
+        if (e.target.id === 'debug-menu-modal') {
+            sfx.playHoverTick();
+            closeDebugMenuModal();
+        }
+    });
 }
 
 function openDebugMenuModal() {

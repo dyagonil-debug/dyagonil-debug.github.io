@@ -78,7 +78,9 @@
     ['🏺', iconTag('./assets/icons/wheel/relic_vault.svg', 'c4-item-icon-sm')],
     ['🟢', iconTag('./assets/icons/hud/gem_easy.svg', 'c4-item-icon-sm')],
     ['🟡', iconTag('./assets/icons/hud/gem_medium.svg', 'c4-item-icon-sm')],
-    ['🔴', iconTag('./assets/icons/hud/gem_hard.svg', 'c4-item-icon-sm')]
+    ['🔴', iconTag('./assets/icons/hud/gem_hard.svg', 'c4-item-icon-sm')],
+    ['🔵', iconTag('./assets/icons/hud/gem_blue.svg', 'c4-item-icon-sm')],
+    ['🟣', iconTag('./assets/icons/hud/gem_purple.svg', 'c4-item-icon-sm')]
   ];
 
   const escapedKeys = EMOJI_SVG_ENTRIES.map(([k]) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -106,18 +108,69 @@
 
   const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'CODE', 'PRE']);
 
+  // Pre-build prototype <img> nodes once so replacements use fast .cloneNode(true) instead of innerHTML parsing
+  const EMOJI_NODE_PROTOTYPES = {};
+  for (let i = 0; i < EMOJI_SVG_ENTRIES.length; i++) {
+    const [key, html] = EMOJI_SVG_ENTRIES[i];
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    if (tpl.content.firstChild) {
+      EMOJI_NODE_PROTOTYPES[key] = tpl.content.firstChild;
+    }
+  }
+
+  function parseTrustedC4ImgTag(tagStr) {
+    if (!/^<img\s+[^>]*?\/?>/i.test(tagStr)) return null;
+    const body = tagStr.replace(/^<img\s+/i, "").replace(/\s*\/?>$/, "").trim();
+    const attrRe = /([a-zA-Z0-9_-]+)\s*=\s*"([^"]*)"/g;
+    const attrs = {};
+    let consumed = "";
+    let m;
+    while ((m = attrRe.exec(body)) !== null) {
+      const k = m[1].toLowerCase();
+      if (!["src", "class", "alt", "aria-hidden", "loading", "decoding"].includes(k)) return null;
+      attrs[k] = m[2];
+      consumed += m[0] + " ";
+    }
+    if (body.replace(attrRe, "").trim() !== "") return null;
+    if (!attrs.class || !/^c4-item-icon(?:\s+[a-z0-9_-]+)*$/i.test(attrs.class)) return null;
+    if (!attrs.src || !/^(?:\.\/assets\/icons\/[a-z0-9_\/-]+\.svg|data:image\/svg\+xml;(?:utf8|base64),[^<>"]+)$/i.test(attrs.src)) return null;
+    const img = document.createElement("img");
+    img.className = attrs.class;
+    img.src = attrs.src;
+    img.alt = attrs.alt || "";
+    img.setAttribute("aria-hidden", "true");
+    img.loading = "eager";
+    img.decoding = "async";
+    return img;
+  }
+
   function containsRawImgMarkup(str) {
     return typeof str === 'string' && str.includes('<img') && (str.includes('c4-item-icon') || str.includes('data:image/svg+xml'));
   }
 
-  function replaceEmojisInPlainString(str) {
-    if (!str || !EMOJI_REGEX.test(str)) {
+  function appendEmojiReplacedText(frag, plainStr) {
+    if (!plainStr) return;
+    if (!EMOJI_REGEX.test(plainStr)) {
       EMOJI_REGEX.lastIndex = 0;
-      return str;
+      frag.appendChild(document.createTextNode(plainStr));
+      return;
     }
     EMOJI_REGEX.lastIndex = 0;
-    return str.replace(EMOJI_REGEX, (match) => EMOJI_LOOKUP[match] || match);
+    const parts = plainStr.split(EMOJI_REGEX);
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (!part) continue;
+      const proto = EMOJI_NODE_PROTOTYPES[part];
+      if (proto) {
+        frag.appendChild(proto.cloneNode(true));
+      } else {
+        frag.appendChild(document.createTextNode(part));
+      }
+    }
   }
+
+  let isInternalMutation = false;
 
   function replaceTextNodeWithSvgNodes(textNode) {
     const parent = textNode.parentElement;
@@ -126,41 +179,45 @@
     const val = textNode.nodeValue;
     if (!val) return;
 
-    // Case 1: A script assigned raw `<img src="data:image/svg+xml..." class="c4-item-icon">` via .textContent
-    // (e.g. #roulette-result-title in rouletteSim.js or #bazaar-swap-title in modals.js)
+    // Case 1: Strict allowlist upgrade for trusted C4 icon <img> tags assigned via .textContent
+    // Never uses innerHTML; untrusted tags or event handlers stay harmlessly as TextNodes!
     if (containsRawImgMarkup(val)) {
-      const safeHtml = val
-        .split(/(<img[^>]*>)/gi)
-        .map((part) => (/^<img[^>]*>$/i.test(part) ? part : replaceEmojisInPlainString(part)))
-        .join('');
-      const temp = document.createElement('span');
-      temp.innerHTML = safeHtml;
+      const tokens = val.split(/(<img[^>]*>)/gi);
+      let matchedTrustedImg = false;
       const frag = document.createDocumentFragment();
-      while (temp.firstChild) frag.appendChild(temp.firstChild);
-      parent.replaceChild(frag, textNode);
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        if (!tok) continue;
+        const safeImg = parseTrustedC4ImgTag(tok);
+        if (safeImg) {
+          matchedTrustedImg = true;
+          frag.appendChild(safeImg);
+        } else {
+          appendEmojiReplacedText(frag, tok);
+        }
+      }
+      if (!matchedTrustedImg) return;
+      isInternalMutation = true;
+      try {
+        parent.replaceChild(frag, textNode);
+      } finally {
+        isInternalMutation = false;
+      }
       return;
     }
 
-    // Case 2: Standard Unicode emoji replacement inside a text node
+    // Case 2: Standard Unicode emoji replacement using cached prototype nodes
     if (!EMOJI_REGEX.test(val)) return;
     EMOJI_REGEX.lastIndex = 0;
 
-    const parts = val.split(EMOJI_REGEX);
-    if (parts.length <= 1) return;
-
     const frag = document.createDocumentFragment();
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      if (!part) continue;
-      if (EMOJI_LOOKUP[part]) {
-        const temp = document.createElement('span');
-        temp.innerHTML = EMOJI_LOOKUP[part];
-        while (temp.firstChild) frag.appendChild(temp.firstChild);
-      } else {
-        frag.appendChild(document.createTextNode(part));
-      }
+    appendEmojiReplacedText(frag, val);
+    isInternalMutation = true;
+    try {
+      parent.replaceChild(frag, textNode);
+    } finally {
+      isInternalMutation = false;
     }
-    parent.replaceChild(frag, textNode);
   }
 
   function scanSubtreeForEmojis(root) {
@@ -170,6 +227,7 @@
       return;
     }
     if (root.nodeType !== Node.ELEMENT_NODE || SKIP_TAGS.has(root.tagName)) return;
+    if (root.tagName === 'IMG') return;
 
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
     const nodesToProcess = [];
@@ -189,6 +247,7 @@
   function initEmojiObserver() {
     scanSubtreeForEmojis(document.body);
     const observer = new MutationObserver((mutations) => {
+      if (isInternalMutation) return;
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         if (m.type === 'characterData') {

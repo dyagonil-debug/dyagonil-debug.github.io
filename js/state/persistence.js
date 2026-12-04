@@ -26,6 +26,12 @@ const TRANSIENT_STATE_KEYS = new Set([
   'winLine',
   'aiTimeoutId',
   'turnTimerId',
+  '_armedSellGambitId',
+  '_armedSellTimer',
+  'isCarouselRotating',
+  'isCylinderLowering',
+  'isCavernCrumbling',
+  'forceBossRetaliationThisTurn',
   'meshes'
 ]);
 
@@ -38,6 +44,12 @@ const SAFE_TRANSIENT_DEFAULTS = {
   turnLocked: false,
   isSpinningRoulette: false,
   rouletteSpinning: false,
+  isCarouselRotating: false,
+  isCylinderLowering: false,
+  isCavernCrumbling: false,
+  forceBossRetaliationThisTurn: false,
+  _armedSellGambitId: null,
+  _armedSellTimer: null,
   previewCol: -1,
   hoveredCol: -1,
   hoverCol: -1,
@@ -51,8 +63,12 @@ const SAFE_TRANSIENT_DEFAULTS = {
 let _saveGateLocked = false;
 let _bootCachedPayload = null;
 let _isRestoringRun = false;
+let _lastSavedFingerprint = null;
+let _suppressFloorStartToasts = false;
 
 function isTutorialCurrentlyActive() {
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) return true;
+  if (typeof state !== 'undefined' && state && state.duelMode && state.duelMode.active) return true;
   if (typeof window !== 'undefined' && window.tutorialActive) return true;
   if (typeof tutorialActive !== 'undefined' && tutorialActive) return true;
   const tutEl = document.getElementById('tutorial-overlay');
@@ -100,6 +116,7 @@ function buildCatalogLookupMap() {
   indexCollection(cfg.ENCHANT_TYPES, 'enchant');
   indexCollection(cfg.ROULETTE_WEDGES, 'wedge');
   indexCollection(cfg.DIFFICULTY_TIERS, 'difficulty');
+  indexCollection(cfg.DAILY_MUTATOR_CATALOG, 'mutator');
 
   if (cfg.BOSS_POOLS_BY_ACT && typeof cfg.BOSS_POOLS_BY_ACT === 'object') {
     for (const pool of Object.values(cfg.BOSS_POOLS_BY_ACT)) {
@@ -158,26 +175,39 @@ function sanitizeForSerialization(value, seen = new WeakSet()) {
   return undefined;
 }
 
-function rehydrateFromCatalogs(value, catalogMap) {
+function rehydrateFromCatalogs(value, catalogMap, parentKey = '') {
   if (!value || typeof value !== 'object') return value;
 
   if (Array.isArray(value)) {
-    return value.map((item) => rehydrateFromCatalogs(item, catalogMap));
+    return value.map((item) => rehydrateFromCatalogs(item, catalogMap, parentKey));
+  }
+
+  // Bazaar shopItems already carry scaled prices, custom display names & bought flags — never overwrite with raw catalog templates
+  if (parentKey === 'shopItems') {
+    return Object.assign({}, value);
+  }
+
+  let scopedPrefix = 'any';
+  if (parentKey === 'currentTopology' || parentKey === 'topology' || parentKey === 'shuffledTopologyPool') {
+    scopedPrefix = 'topology';
+  } else if (parentKey === 'shuffledBossPool' || parentKey === 'bossArchetype') {
+    scopedPrefix = 'boss';
   }
 
   const candidateId = value.id || value.key || value.code || value.topologyId || value.bossId;
-  if (candidateId && catalogMap.has(`any:${candidateId}`)) {
-    const template = catalogMap.get(`any:${candidateId}`);
+  const lookupKey = `${scopedPrefix}:${candidateId}`;
+  if (candidateId && (catalogMap.has(lookupKey) || (scopedPrefix === 'any' && catalogMap.has(`any:${candidateId}`)))) {
+    const template = catalogMap.get(lookupKey) || catalogMap.get(`any:${candidateId}`);
     const rehydrated = Object.assign({}, template);
     for (const [k, v] of Object.entries(value)) {
-      rehydrated[k] = rehydrateFromCatalogs(v, catalogMap);
+      rehydrated[k] = rehydrateFromCatalogs(v, catalogMap, k);
     }
     return rehydrated;
   }
 
   const out = {};
   for (const [k, v] of Object.entries(value)) {
-    out[k] = rehydrateFromCatalogs(v, catalogMap);
+    out[k] = rehydrateFromCatalogs(v, catalogMap, k);
   }
   return out;
 }
@@ -362,8 +392,17 @@ function serializeGroupChildren(group) {
 
 function restoreGroupChildren(group, serializedList) {
   if (!group || !Array.isArray(serializedList)) return;
-  while (group.children.length > 0) {
-    group.remove(group.children[0]);
+  if (typeof clearThreeGroup === 'function') {
+    clearThreeGroup(group);
+  } else {
+    const disposedSet = new Set();
+    while (group.children.length > 0) {
+      const child = group.children[0];
+      group.remove(child);
+      if (typeof disposeThreeObjectTree === 'function') {
+        disposeThreeObjectTree(child, disposedSet);
+      }
+    }
   }
   for (const item of serializedList) {
     const obj = reconstructThreeObject(item);
@@ -382,6 +421,7 @@ function rebuildStateMeshesGridFromScene(tGroup) {
     Array.isArray(state.board) &&
     typeof spawnTokenMesh === 'function'
   ) {
+    const preservedLastCell = Array.isArray(state.lastPlayedCell) ? [...state.lastPlayedCell] : null;
     state.meshes = Array.from({ length: rows }, () => Array(cols).fill(null));
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
@@ -396,6 +436,7 @@ function rebuildStateMeshesGridFromScene(tGroup) {
         }
       }
     }
+    state.lastPlayedCell = preservedLastCell;
     return;
   }
 
@@ -455,10 +496,136 @@ function countPlayerOrAiTokensOnBoard(s) {
   return count;
 }
 
+function normalizeV67RunState(target) {
+  if (!target || typeof target !== 'object') return target;
+  const totalFloors = typeof TOTAL_FLOORS === 'number' ? TOTAL_FLOORS : 15;
+  target.ascensionLevel = Math.max(0, Math.min(10, parseInt(target.ascensionLevel, 10) || 0));
+  target.isEndless = Boolean(target.isEndless || (Number(target.floorIdx) || 0) >= totalFloors);
+  target.endlessCycle = target.isEndless
+    ? Math.max(1, parseInt(target.endlessCycle, 10) || Math.floor(((Number(target.floorIdx) || totalFloors) - totalFloors) / 3) + 1)
+    : 0;
+  if (!Array.isArray(target.activeAbyssalAffixes)) target.activeAbyssalAffixes = Array.isArray(target.endlessAffixes) ? [...target.endlessAffixes] : [];
+  if (!Array.isArray(target.endlessAffixes)) target.endlessAffixes = [...target.activeAbyssalAffixes];
+  if (!Array.isArray(target.endlessBoons)) target.endlessBoons = [];
+  if (!Array.isArray(target.pendingEndlessBoonChoices)) target.pendingEndlessBoonChoices = [];
+  if (!Array.isArray(target.shuffledEndlessBossPool)) target.shuffledEndlessBossPool = [];
+  target.victoryLockedForAscension = Boolean(target.victoryLockedForAscension);
+  target._a2CurseInjected = Boolean(target._a2CurseInjected);
+  target.consecutiveBonusTurns = parseInt(target.consecutiveBonusTurns, 10) || 0;
+  target._cascadeDepth = 0;
+  target.arcaneStaticTriggeredThisTurn = Boolean(target.arcaneStaticTriggeredThisTurn);
+  return target;
+}
+
+function isRunInIntermission(s = state) {
+  return !!(s && (s.intermissionStage === 'boss_chest' || s.intermissionStage === 'endless_boon' || s.intermissionStage === 'bazaar'));
+}
+
+function isRunTerminal(s = state) {
+  if (!s) return false;
+  if (isRunInIntermission(s)) return false;
+  if (s.runOver || s.isGameOver || s.runDefeated || s.victory || s.runComplete) {
+    return true;
+  }
+  return false;
+}
+
+function computeFastRunFingerprint(s = state) {
+  if (!s) return 0;
+  // Unboxed signed 32-bit FNV-1a mix (zero HeapNumber allocations, zero JSON.stringify/join strings)
+  let h = -2128831035 | 0;
+  const stageCode = s.intermissionStage === 'boss_chest' ? 1 : (s.intermissionStage === 'bazaar' ? 2 : (s.intermissionStage === 'endless_boon' ? 3 : 0));
+  h = Math.imul(h ^ ((s.ascensionLevel | 0) & 0x0f), 16777619);
+  h = Math.imul(h ^ ((s.isEndless ? 1 : 0) | (((s.endlessCycle | 0) & 0xff) << 1)), 16777619);
+  h = Math.imul(h ^ (Array.isArray(s.activeAbyssalAffixes) ? s.activeAbyssalAffixes.length : 0), 16777619);
+  h = Math.imul(h ^ (Array.isArray(s.endlessBoons) ? s.endlessBoons.length : 0), 16777619);
+  h = Math.imul(h ^ (getZeroBasedFloorIndex(s) | 0), 16777619);
+  h = Math.imul(h ^ stageCode, 16777619);
+  h = Math.imul(h ^ (s.gold | 0), 16777619);
+  h = Math.imul(h ^ (s.mana | 0), 16777619);
+  h = Math.imul(h ^ (s.maxMana | 0), 16777619);
+  h = Math.imul(h ^ (s.stability | 0), 16777619);
+  h = Math.imul(h ^ (s.turn | 0), 16777619);
+  h = Math.imul(h ^ (s.turnNumber | 0), 16777619);
+  h = Math.imul(h ^ (s.bossHp | 0), 16777619);
+  h = Math.imul(h ^ (s.activeTesseractBoardIdx | 0), 16777619);
+  h = Math.imul(h ^ ((s.tesseractPhase2ComboUsed ? 1 : 0) | (s.isCylinderPhase ? 2 : 0) | (s.voidFlamePurged ? 4 : 0)), 16777619);
+  h = Math.imul(h ^ (s.bazaarRerollCountThisFloor | 0), 16777619);
+  h = Math.imul(h ^ (s.freeRerollsRemaining | 0), 16777619);
+  h = Math.imul(h ^ (s.rouletteSpinsThisFloor | 0), 16777619);
+  h = Math.imul(h ^ (s.rngCalls | 0), 16777619);
+  h = Math.imul(h ^ (Array.isArray(s.masterDeck) ? s.masterDeck.length : 0), 16777619);
+  h = Math.imul(h ^ (Array.isArray(s.hand) ? s.hand.length : 0), 16777619);
+  h = Math.imul(h ^ (Array.isArray(s.reservePouch) ? s.reservePouch.length : 0), 16777619);
+
+  const gArr = s.gambits;
+  if (Array.isArray(gArr)) {
+    h = Math.imul(h ^ gArr.length, 16777619);
+    for (let i = 0; i < gArr.length; i++) {
+      const g = gArr[i];
+      if (g) h = Math.imul(h ^ ((g.charCodeAt(0) << 8) | g.charCodeAt(g.length - 1) | (g.length << 16)), 16777619);
+    }
+  }
+  const swapId = s.pendingBossSwapRelicId;
+  if (swapId) {
+    h = Math.imul(h ^ ((swapId.charCodeAt(0) << 8) | swapId.length), 16777619);
+  }
+  const shop = s.shopItems;
+  if (Array.isArray(shop)) {
+    let boughtMask = 0;
+    for (let i = 0; i < shop.length; i++) {
+      const it = shop[i];
+      if (it && it.bought) boughtMask |= (1 << i);
+    }
+    h = Math.imul(h ^ ((shop.length << 8) | boughtMask), 16777619);
+  }
+  if (stageCode === 0) {
+    const b = s.board;
+    if (Array.isArray(b)) {
+      for (let r = 0, rLen = b.length; r < rLen; r++) {
+        const row = b[r];
+        if (!row) continue;
+        let rowPack = 0;
+        for (let c = 0, cLen = row.length; c < cLen; c++) {
+          rowPack = ((rowPack << 3) ^ ((row[c] | 0) + 2)) | 0;
+        }
+        h = Math.imul(h ^ rowPack, 16777619);
+      }
+    }
+    const eg = s.enchantGrid;
+    if (Array.isArray(eg)) {
+      for (let r = 0, rLen = eg.length; r < rLen; r++) {
+        const row = eg[r];
+        if (!row) continue;
+        let ePack = 0;
+        for (let c = 0, cLen = row.length; c < cLen; c++) {
+          ePack = ((ePack << 3) ^ (row[c] | 0)) | 0;
+        }
+        h = Math.imul(h ^ ePack, 16777619);
+      }
+    }
+  }
+  return h >>> 0;
+}
+
 function isRunSaveable() {
   if (_saveGateLocked || _isRestoringRun || isTutorialCurrentlyActive()) return false;
+  if (typeof isDuelModeActive === 'function' && isDuelModeActive()) return false;
   if (typeof state === 'undefined' || !state) return false;
-  if (state.runOver || state.isGameOver || state.gameOver || state.victory || state.runComplete) {
+  if (state.duelMode && state.duelMode.active) return false;
+  if (isRunTerminal(state)) {
+    return false;
+  }
+  if (state.isCylinderLowering || state.isCavernCrumbling || state.isCarouselRotating) {
+    return false;
+  }
+  if (typeof rouletteSim !== 'undefined' && rouletteSim && rouletteSim.isSpinning) {
+    return false;
+  }
+  if (isRunInIntermission(state)) {
+    return true;
+  }
+  if (state.gameOver || state.busy || state.isAnimating) {
     return false;
   }
 
@@ -471,17 +638,28 @@ function isRunSaveable() {
 function saveCurrentRun(force = false) {
   try {
     if (_isRestoringRun || isTutorialCurrentlyActive()) return false;
+    if (typeof isDuelModeActive === 'function' && isDuelModeActive()) return false;
+    if (typeof state !== 'undefined' && state && state.duelMode && state.duelMode.active) return false;
     if (!force && (_saveGateLocked || !isRunSaveable())) return false;
     if (typeof state === 'undefined' || !state) return false;
+
+    // Keep active Floor 15 Sovereign Tesseract planar board entry synced before snapshotting
+    if (
+      !state.isCylinderPhase &&
+      Array.isArray(state.tesseractBoards) &&
+      state.tesseractBoards.length === 4 &&
+      typeof saveCurrentTesseractBoardState === 'function'
+    ) {
+      try { saveCurrentTesseractBoardState(); } catch (_) {}
+    }
 
     const cleanState = sanitizeForSerialization(state);
     if (!cleanState || typeof cleanState !== 'object') return false;
 
     for (const [k, defaultVal] of Object.entries(SAFE_TRANSIENT_DEFAULTS)) {
-      if (k in state) {
-        cleanState[k] = defaultVal;
-      }
+      cleanState[k] = defaultVal;
     }
+    cleanState.cylinderDropOffsetY = 0;
 
     const tGroup = (typeof tokensGroup !== 'undefined' && tokensGroup)
       ? tokensGroup
@@ -491,16 +669,28 @@ function saveCurrentRun(force = false) {
       ? enchantGroup
       : (window.C4 && window.C4.scene3d ? window.C4.scene3d.enchantGroup : null);
 
+    const tokensOnBoardCount = countPlayerOrAiTokensOnBoard(state);
     const payload = {
       schemaVersion: RUN_SAVE_SCHEMA_VERSION,
       savedAt: Date.now(),
       summary: {
         floorIndex: getZeroBasedFloorIndex(state),
-        tokensOnBoard: countPlayerOrAiTokensOnBoard(state),
+        intermissionStage: state.intermissionStage || 'none',
+        gold: Number.isFinite(state.gold) ? state.gold : 0,
+        tokensOnBoard: tokensOnBoardCount,
         difficulty: state.difficulty || 'MEDIUM',
         loadoutId: state.loadoutId || 'spelunker',
+        runMode: state.runMode || 'standard',
+        seedCode: state.seedCode || '',
+        dailyDateKey: state.dailyDateKey || '',
+        activeMutators: Array.isArray(state.activeMutators) ? [...state.activeMutators] : [],
+        ascensionLevel: state.ascensionLevel || 0,
+        isEndless: !!state.isEndless,
+        endlessCycle: state.endlessCycle || 0,
+        activeAbyssalAffixes: Array.isArray(state.activeAbyssalAffixes) ? [...state.activeAbyssalAffixes] : [],
+        endlessBoons: Array.isArray(state.endlessBoons) ? [...state.endlessBoons] : [],
         gambitCount: Array.isArray(state.gambits) ? state.gambits.length : 0,
-        cardCount: Array.isArray(state.hand) ? state.hand.length : 0,
+        cardCount: Array.isArray(state.masterDeck) ? state.masterDeck.length : (Array.isArray(state.hand) ? state.hand.length : 0),
         reserveCount: Array.isArray(state.reservePouch) ? state.reservePouch.length : 0
       },
       stateSnapshot: cleanState,
@@ -510,6 +700,7 @@ function saveCurrentRun(force = false) {
 
     localStorage.setItem(RUN_SAVE_STORAGE_KEY, JSON.stringify(payload));
     _bootCachedPayload = payload;
+    _lastSavedFingerprint = computeFastRunFingerprint(state);
     updateCheckpointPillUI(true);
     return true;
   } catch (_) {
@@ -525,6 +716,7 @@ function loadSavedRunPayload() {
     if (!parsed || !parsed.stateSnapshot || typeof parsed.stateSnapshot !== 'object') {
       return _bootCachedPayload || null;
     }
+    normalizeV67RunState(parsed.stateSnapshot);
     return parsed;
   } catch (_) {
     return _bootCachedPayload || null;
@@ -538,6 +730,7 @@ function hasSavedRun() {
 function clearSavedRun() {
   _bootCachedPayload = null;
   _saveGateLocked = false;
+  _lastSavedFingerprint = null;
   try {
     localStorage.removeItem(RUN_SAVE_STORAGE_KEY);
   } catch (_) {}
@@ -571,7 +764,13 @@ function dismissAnyTitleOrSplashOverlays() {
   const reusableModalIds = [
     'difficulty-modal',
     'floor-intro-overlay',
-    'gameover-modal'
+    'gameover-modal',
+    'bazaar-modal',
+    'boss-chest-modal',
+    'endless-boon-modal',
+    'roulette-modal',
+    'boss-relic-swap-prompt',
+    'bazaar-swap-prompt'
   ];
 
   for (const id of reusableModalIds) {
@@ -602,9 +801,9 @@ function dismissAnyTitleOrSplashOverlays() {
     bgm &&
     typeof bgm.play === 'function' &&
     typeof userSettings !== 'undefined' &&
-    userSettings.musicEnabled &&
-    !(typeof sfx !== 'undefined' && sfx && sfx.muted)
+    userSettings.musicEnabled
   ) {
+    bgm.hasStartedAfterDifficulty = true;
     bgm.isPausedForLevelIntro = false;
     bgm.isPausedForModal = false;
     try { bgm.play(); } catch (_) {}
@@ -612,8 +811,16 @@ function dismissAnyTitleOrSplashOverlays() {
 }
 
 function syncSceneAndHudAfterRestore(payload) {
-  if (typeof setActiveBoardCols === 'function' && typeof state !== 'undefined' && state) {
-    setActiveBoardCols(state.isCylinderPhase ? 12 : 7);
+  if (typeof state !== 'undefined' && state) {
+    if (state.isCylinderPhase) {
+      state.etherealPlaneActive = true;
+      state.isCavernCrumbling = false;
+      state.isCylinderLowering = false;
+      state.cylinderDropOffsetY = 0;
+    }
+    if (typeof setActiveBoardCols === 'function') {
+      setActiveBoardCols(state.isCylinderPhase ? 12 : 7);
+    }
   }
   const tGroup = (typeof tokensGroup !== 'undefined' && tokensGroup)
     ? tokensGroup
@@ -661,20 +868,31 @@ function resumeSavedRun() {
     // 1. Apply floor/topology/boss state first
     Object.assign(state, restoredPhase1);
 
-    // 2. Build the 3D cavern board geometry & lighting for this floor without intro banner
+    // 2. Build the 3D cavern board geometry & lighting for this floor without intro banner or floor-start toast spam
     if (typeof startFloorMatch === 'function') {
+      const origShowToast = typeof window.showToast === 'function' ? window.showToast : null;
+      _suppressFloorStartToasts = true;
+      if (origShowToast) window.showToast = function () {};
       try {
         startFloorMatch(false);
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        _suppressFloorStartToasts = false;
+        if (origShowToast) window.showToast = origShowToast;
+      }
     }
 
     // 3. Re-apply the exact mid-floor snapshot (board matrix, hand, reserves, gambits, turn)
     const restoredPhase2 = rehydrateFromCatalogs(payload.stateSnapshot, catalogMap);
+    if (state._armedSellTimer) {
+      clearTimeout(state._armedSellTimer);
+    }
     Object.assign(state, restoredPhase2);
 
     for (const [k, defaultVal] of Object.entries(SAFE_TRANSIENT_DEFAULTS)) {
       state[k] = defaultVal;
     }
+    state.cylinderDropOffsetY = 0;
     if (Array.isArray(state.reservePouch) && typeof RESERVE_CATALOG !== 'undefined') {
       state.reservePouch = state.reservePouch.filter((id) => !!RESERVE_CATALOG[id]);
     }
@@ -688,19 +906,93 @@ function resumeSavedRun() {
     if (Array.isArray(state.gambits) && typeof GAMBIT_CATALOG !== 'undefined') {
       state.gambits = state.gambits.filter((id) => !!GAMBIT_CATALOG[id]);
     }
-    state.gameOver = false;
-    state.busy = false;
+    if (state.duelMode && state.duelMode.active) {
+      state.duelMode = typeof createInactiveDuelState === 'function' ? createInactiveDuelState() : null;
+    }
+    if (state.runMode === 'duel') {
+      state.runMode = 'standard';
+    }
+    const restoredStage = restoredPhase2.intermissionStage || 'none';
+    state.intermissionStage = restoredStage;
+    state.runDefeated = false;
+    state.runComplete = false;
+    state.gameOver = restoredStage !== 'none';
+    state.busy = restoredStage !== 'none';
 
     // 4. Reconstruct 3D token meshes, enchantment slots, and HUD, and dismiss Title Screen
     syncSceneAndHudAfterRestore(payload);
     dismissAnyTitleOrSplashOverlays();
 
+    // Re-apply intermission flags after dismissAnyTitleOrSplashOverlays resets gameOver/busy
+    if (restoredStage === 'boss_chest') {
+      state.intermissionStage = 'boss_chest';
+      state.gameOver = true;
+      state.busy = true;
+      if (typeof renderBossVictoryChest === 'function') {
+        try { renderBossVictoryChest(); } catch (_) {}
+      }
+      if (
+        state.pendingBossSwapRelicId &&
+        Array.isArray(state.gambits) &&
+        state.gambits.length >= (state.maxGambitSlots || 1) &&
+        typeof openBossRelicSwapPrompt === 'function'
+      ) {
+        try { openBossRelicSwapPrompt(state.pendingBossSwapRelicId); } catch (_) {}
+      }
+      document.getElementById('boss-chest-modal')?.classList.remove('hidden');
+      if (typeof bgm !== 'undefined' && bgm && typeof bgm.setMode === 'function') {
+        try { bgm.setMode('bazaar'); } catch (_) {}
+      }
+    } else if (restoredStage === 'endless_boon') {
+      state.intermissionStage = 'endless_boon';
+      state.gameOver = true;
+      state.busy = true;
+      if (typeof openEndlessBoonModal === 'function') {
+        try { openEndlessBoonModal(true); } catch (_) {}
+      }
+      if (typeof bgm !== 'undefined' && bgm && typeof bgm.setMode === 'function') {
+        try { bgm.setMode('bazaar'); } catch (_) {}
+      }
+    } else if (restoredStage === 'bazaar') {
+      state.intermissionStage = 'bazaar';
+      state.gameOver = true;
+      state.busy = true;
+      if (typeof updateRouletteButtonsUI === 'function') {
+        try { updateRouletteButtonsUI(); } catch (_) {}
+      }
+      if (typeof renderBazaarStock === 'function') {
+        try { renderBazaarStock(); } catch (_) {}
+      }
+      document.getElementById('bazaar-modal')?.classList.remove('hidden');
+      if (typeof bgm !== 'undefined' && bgm && typeof bgm.setMode === 'function') {
+        try { bgm.setMode('bazaar'); } catch (_) {}
+      }
+    } else if (typeof bgm !== 'undefined' && bgm && typeof bgm.setMode === 'function') {
+      const fIdx = getZeroBasedFloorIndex(state);
+      const isBoss = typeof isBossFloorIndex === 'function' ? isBossFloorIndex(fIdx) : ((fIdx + 1) % 3 === 0);
+      try {
+        bgm.setMode(isBoss ? 'boss' : 'cavern');
+      } catch (_) {}
+    }
+
     localStorage.setItem(RUN_SAVE_STORAGE_KEY, JSON.stringify(payload));
     _bootCachedPayload = payload;
+    _lastSavedFingerprint = computeFastRunFingerprint(state);
     updateCheckpointPillUI(true);
 
-    // 5. Set active turn status banner or trigger AI move if saved on AI's turn
-    if (state.turn === AI || state.currentTurn === AI) {
+    // 5. Set active turn status banner or trigger AI move if saved mid-match
+    if (restoredStage !== 'none') {
+      if (typeof setStatusBanner === 'function') {
+        try {
+          setStatusBanner(
+            true,
+            restoredStage === 'boss_chest'
+              ? 'Boss Chest Checkpoint Restored — Claim your Boss Relic!'
+              : 'Underground Bazaar Checkpoint Restored — Ready to shop!'
+          );
+        } catch (_) {}
+      }
+    } else if (state.turn === AI || state.currentTurn === AI) {
       const aiTriggerFns = ['triggerAITurn', 'triggerAiTurn', 'executeAiTurn', 'runAiTurn', 'scheduleAiMove', 'aiMove'];
       setTimeout(() => {
         for (const fnName of aiTriggerFns) {
@@ -757,15 +1049,30 @@ function promptResumeIfAvailable(onAbandonCallback = null) {
   const rawFloorIdx = typeof summary.floorIndex === 'number'
     ? summary.floorIndex
     : getZeroBasedFloorIndex(snap);
-  const displayFloor = Math.min(TOTAL_FLOORS, Math.max(1, rawFloorIdx + 1));
+  const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rawFloorNum = Math.max(1, (Number(rawFloorIdx) || 0) + 1);
+  const savedIsEndless = Boolean(summary.isEndless || snap.isEndless || rawFloorNum > TOTAL_FLOORS);
+  const savedCycle = savedIsEndless
+    ? Math.max(1, parseInt(summary.endlessCycle ?? snap.endlessCycle, 10) || Math.ceil((rawFloorNum - TOTAL_FLOORS) / 3))
+    : 0;
+  const displayFloor = savedIsEndless ? rawFloorNum : Math.min(TOTAL_FLOORS, rawFloorNum);
   const actNum = Math.ceil(displayFloor / 3);
-  const diffLabel = summary.difficulty || snap.difficulty || 'MEDIUM';
+  const savedAsc = Math.max(0, Math.min(10, parseInt(summary.ascensionLevel ?? snap.ascensionLevel, 10) || 0));
+  const depthHtml = savedIsEndless
+    ? `<strong style="color: #e879f9;">∞ FLOOR ${displayFloor} (CYCLE ${savedCycle})</strong>`
+    : `<strong style="color: #2dd4bf;">FLOOR ${displayFloor}/${TOTAL_FLOORS} (ACT ${actNum})</strong>`;
+  const ascSuffix = savedAsc > 0 ? ` • 🌋 A${savedAsc}` : '';
+  const rawDiff = String(summary.difficulty || snap.difficulty || 'MEDIUM').toUpperCase();
+  const diffLabel = escHtml((typeof DIFFICULTY_TIERS !== 'undefined' && DIFFICULTY_TIERS[rawDiff]) ? rawDiff : 'MEDIUM');
   const savedLoadoutId = summary.loadoutId || snap.loadoutId || 'spelunker';
-  const savedLoadoutName = (typeof LOADOUT_CATALOG !== 'undefined' && LOADOUT_CATALOG[savedLoadoutId])
+  const savedLoadoutName = escHtml((typeof LOADOUT_CATALOG !== 'undefined' && LOADOUT_CATALOG[savedLoadoutId])
     ? LOADOUT_CATALOG[savedLoadoutId].shortName.toUpperCase()
-    : 'SPELUNKER';
-  const tokensCount = summary.tokensOnBoard ?? countPlayerOrAiTokensOnBoard(snap);
-  const timeAgo = formatRelativeSaveTime(payload.savedAt);
+    : 'SPELUNKER');
+  const tokensCount = Math.max(0, parseInt(summary.tokensOnBoard ?? countPlayerOrAiTokensOnBoard(snap), 10) || 0);
+  const safeCardCount = Math.max(0, parseInt(summary.cardCount, 10) || 0);
+  const safeGambitCount = Math.max(0, parseInt(summary.gambitCount, 10) || 0);
+  const safeReserveCount = Math.max(0, parseInt(summary.reserveCount, 10) || 0);
+  const timeAgo = escHtml(formatRelativeSaveTime(payload.savedAt));
 
   const overlay = document.createElement('div');
   overlay.id = 'c4-resume-delve-modal';
@@ -817,7 +1124,15 @@ function promptResumeIfAvailable(onAbandonCallback = null) {
         font-size: 0.82rem;
         color: #94a3b8;
         line-height: 1.45;
-      ">Checkpoint recorded ${timeAgo} (${tokensCount} tokens on board).</p>
+      ">Checkpoint recorded ${timeAgo} (${
+        (summary.intermissionStage || snap.intermissionStage) === 'boss_chest'
+          ? 'Boss Spoils Chest'
+          : ((summary.intermissionStage || snap.intermissionStage) === 'endless_boon'
+              ? 'Transcendent Boon Altar'
+              : ((summary.intermissionStage || snap.intermissionStage) === 'bazaar'
+                  ? 'Underground Bazaar'
+                  : `${tokensCount} tokens on board`))
+      }).</p>
 
       <div class="font-mono-code" style="
         background: rgba(7, 6, 9, 0.78);
@@ -833,19 +1148,19 @@ function promptResumeIfAvailable(onAbandonCallback = null) {
       ">
         <div>
           <span style="color: #64748b; display: block; font-size: 0.65rem;">DEPTH</span>
-          <strong style="color: #2dd4bf;">FLOOR ${displayFloor}/${TOTAL_FLOORS} (ACT ${actNum})</strong>
+          ${depthHtml}
         </div>
         <div>
           <span style="color: #64748b; display: block; font-size: 0.65rem;">VESSEL &amp; TIER</span>
-          <strong style="color: #fbbf24;">${savedLoadoutName} • ${diffLabel}</strong>
+          <strong style="color: #fbbf24;">${savedLoadoutName} • ${diffLabel}${ascSuffix}</strong>
         </div>
         <div>
           <span style="color: #64748b; display: block; font-size: 0.65rem;">ARCANE HAND</span>
-          <strong style="color: #e2e8f0;">${summary.cardCount || 0} CARDS</strong>
+          <strong style="color: #e2e8f0;">${safeCardCount} CARDS</strong>
         </div>
         <div>
           <span style="color: #64748b; display: block; font-size: 0.65rem;">RELICS & RESERVES</span>
-          <strong style="color: #f43f5e;">${summary.gambitCount || 0}G / ${summary.reserveCount || 0}R</strong>
+          <strong style="color: #f43f5e;">${safeGambitCount}G / ${safeReserveCount}R</strong>
         </div>
       </div>
 
@@ -912,6 +1227,7 @@ function promptResumeIfAvailable(onAbandonCallback = null) {
       if (typeof onAbandonCallback === 'function') {
         try { onAbandonCallback(); } catch (_) {}
       } else {
+        if (typeof bgm !== 'undefined' && bgm) bgm.hasStartedAfterDifficulty = true;
         dismissAnyTitleOrSplashOverlays();
         if (typeof initNewRun === 'function') initNewRun();
         if (typeof startFloorMatch === 'function') startFloorMatch(false);
@@ -979,7 +1295,9 @@ function installAutoSaveHooks() {
     if (typeof window[fnName] === 'function' && !window[fnName]._c4ClearWrapped) {
       const originalFn = window[fnName];
       const wrapped = function (...args) {
-        clearSavedRun();
+        if (!(typeof isDuelModeActive === 'function' && isDuelModeActive())) {
+          clearSavedRun();
+        }
         return originalFn.apply(this, args);
       };
       wrapped._c4ClearWrapped = true;
@@ -987,37 +1305,28 @@ function installAutoSaveHooks() {
     }
   }
 
-  // 3. Poll every 750ms for settled board/floor changes (skipped during Tutorial)
-  let lastFingerprint = '';
+  // 3. Poll every 750ms using zero-allocation 32-bit FNV-1a integer hash (skipped when hidden or in Tutorial)
   setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     if (typeof state === 'undefined' || !state) return;
     if (_saveGateLocked || _isRestoringRun || isTutorialCurrentlyActive()) return;
 
-    if (state.runOver || state.isGameOver || state.gameOver || state.victory || state.runComplete) {
-      if (lastFingerprint !== 'TERMINAL') {
+    if (isRunTerminal(state)) {
+      if (_lastSavedFingerprint !== 'TERMINAL') {
         clearSavedRun();
-        lastFingerprint = 'TERMINAL';
+        _lastSavedFingerprint = 'TERMINAL';
       }
       return;
     }
 
-    if (state.busy || state.isAnimating || state.aiThinking || state.isAiThinking) return;
+    const inIntermission = isRunInIntermission(state);
+    if (!inIntermission && (state.busy || state.isAnimating || state.aiThinking || state.isAiThinking)) return;
     if (!isRunSaveable()) return;
 
-    try {
-      const boardSig = Array.isArray(state.board) ? JSON.stringify(state.board) : '';
-      const floorSig = getZeroBasedFloorIndex(state);
-      const turnSig = state.turn || 0;
-      const handSig = Array.isArray(state.hand) ? state.hand.length : 0;
-      const resSig = Array.isArray(state.reservePouch) ? state.reservePouch.length : 0;
-      const gambitSig = Array.isArray(state.gambits) ? state.gambits.length : 0;
-
-      const fp = `${floorSig}|${turnSig}|${handSig}|${resSig}|${gambitSig}|${boardSig}`;
-      if (fp !== lastFingerprint) {
-        lastFingerprint = fp;
-        saveCurrentRun();
-      }
-    } catch (_) {}
+    const fp = computeFastRunFingerprint(state);
+    if (fp !== _lastSavedFingerprint) {
+      saveCurrentRun();
+    }
   }, 750);
 
   document.addEventListener('visibilitychange', () => {
@@ -1036,6 +1345,7 @@ function installAutoSaveHooks() {
 const runPersistence = {
   STORAGE_KEY: RUN_SAVE_STORAGE_KEY,
   captureBootCheckpointBeforeInit,
+  computeFastRunFingerprint,
   saveRun: saveCurrentRun,
   loadRun: loadSavedRunPayload,
   hasSavedRun,

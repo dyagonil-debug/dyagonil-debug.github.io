@@ -3,30 +3,38 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#070609">
+  <meta name="theme-color" content="#0E0D0B">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Connect 4: Subterranean Ascension</title>
 
-  <!-- PWA Manifest & App Icons -->
-  <link rel="manifest" href="./manifest.json">
+  <!-- PWA Manifest & App Icons (Conditionally attach manifest on HTTP/HTTPS to avoid file:// CORS errors) -->
+  <script>
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      const m = document.createElement('link');
+      m.rel = 'manifest';
+      m.href = './manifest.json';
+      document.head.appendChild(m);
+    }
+  </script>
   <link rel="icon" type="image/png" href="./assets/images/dyagonil-logo.png">
   <link rel="apple-touch-icon" href="./assets/images/dyagonil-logo.png">
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <!-- Three.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <!-- Lucide Icons (Pinned Version) -->
   <script src="https://unpkg.com/lucide@0.454.0/dist/umd/lucide.min.js"></script>
 
   <!-- Modular Stylesheets -->
-  <link rel="stylesheet" href="./css/main.css?v=59">
-  <link rel="stylesheet" href="./css/animations.css?v=59">
-  <link rel="stylesheet" href="./css/overlays.css?v=59">
-  <link rel="stylesheet" href="./css/icons.css?v=59">
+  <link rel="stylesheet" href="./css/main.css?v=76">
+  <link rel="stylesheet" href="./css/animations.css?v=76">
+  <link rel="stylesheet" href="./css/overlays.css?v=76">
+  <link rel="stylesheet" href="./css/icons.css?v=76">
+  <link rel="stylesheet" href="./css/tokens.css?v=76">
 </head>
 <body class="flex flex-col justify-between">
 
@@ -42,14 +50,15 @@
   <!-- COMPACT MOBILE TOP HUD -->
   <header class="relative z-20 w-full max-w-lg md:max-w-2xl lg:max-w-4xl xl:max-w-5xl mx-auto px-2.5 md:px-4 lg:px-6 safe-top pointer-events-none flex flex-col gap-1.5 md:gap-2">
     <!-- Row 1: Floor/Boss + Telegraphed Intention + Gold + Seismic Stability + Controls -->
-    <div class="cavern-panel rounded-2xl px-2.5 py-1.5 md:px-4 md:py-2 flex items-center justify-between gap-2 pointer-events-auto">
+    <div id="hud-top-bar" class="cavern-panel rounded-2xl px-2.5 py-1.5 md:px-4 md:py-2 flex items-center justify-between gap-2 pointer-events-auto">
       <!-- Boss & Telegraphed Passive (Tappable for full boss details) -->
       <button id="boss-info-btn" class="flex items-center gap-2 min-w-0 text-left active:scale-95 transition">
-        <div class="w-8 h-8 md:w-10 md:h-10 rounded-xl bg-gradient-to-br from-amber-600 to-orange-800 border border-amber-400/40 flex flex-col items-center justify-center shrink-0 shadow-inner">
-          <span id="floor-num-badge" class="font-display font-bold text-[11px] text-amber-100 leading-none">F1</span>
-          <span id="eval-summary-badge" class="text-[8px] font-mono-code text-teal-300 leading-none mt-0.5">0.0</span>
+        <div class="c4-crest-hero relative shrink-0 flex items-center justify-center">
+          <span id="hud-boss-crest" class="c4-crest-art"><img class="c4-item-icon" src="./assets/icons/bosses/sentinel.svg" alt="" aria-hidden="true"></span>
+          <span id="floor-num-badge" class="c4-crest-floor font-display font-bold leading-none">F1</span>
+          <span id="eval-summary-badge" class="c4-crest-eval font-mono-code leading-none">ACT 1</span>
         </div>
-        <div class="min-w-0">
+        <div id="hud-boss-meta-col" class="min-w-0">
           <div class="flex items-center gap-1.5 flex-wrap">
             <h1 id="boss-name-label" class="font-display font-bold text-xs md:text-sm lg:text-base text-amber-100 truncate">Cavern Initiate</h1>
             <div id="boss-hp-strip" class="hidden items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-rose-950/90 border border-rose-500/45 shadow-inner shrink-0" title="Boss Health Points (Deplete all HP phases to vanquish Boss)"></div>
@@ -67,7 +76,7 @@
       <!-- Economy ($ Gold) + Seismic Stability Counter -->
       <div class="flex items-center gap-1.5 shrink-0">
         <!-- Gold Coin Counter -->
-        <div class="px-2 py-1 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center gap-1" title="Gold Coins ($1 per unused Stability turn)">
+        <div id="gold-info-pill" class="px-2 py-1 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center gap-1" title="Gold Coins ($1 per unused Stability turn)">
           <span class="text-xs">🪙</span>
           <span id="gold-badge" class="font-mono-code font-bold text-xs md:text-sm text-amber-300">$3</span>
         </div>
@@ -88,11 +97,14 @@
         <button id="restart-btn" class="p-1.5 rounded-xl bg-stone-800/80 border border-white/10 text-slate-300 active:scale-95" title="Restart Run">
           <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
         </button>
+        <button id="mobile-menu-btn" type="button" class="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center border border-amber-400/50 bg-stone-900 text-amber-200 font-bold text-lg active:translate-y-[2px]" aria-label="Open Run Menu" title="Run Info &amp; Menu">☰</button>
       </div>
     </div>
+    <!-- v69 Mobile Contextual Sub-Pill Row (auto-hides when empty) -->
+    <div id="mobile-context-row" class="md:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pointer-events-auto"></div>
 
     <!-- Row 2: Synergistic Gambit Relics (Up to 5 Slots) & Confirm Drop Pill -->
-    <div class="flex items-center justify-between gap-1.5">
+    <div id="hud-row2-bar" class="flex items-center justify-between gap-1.5">
       <div id="gambit-strip" class="cavern-panel rounded-xl px-2 py-1 flex items-center gap-1.5 pointer-events-auto overflow-x-auto no-scrollbar flex-1">
         <!-- Populated dynamically -->
       </div>
@@ -105,7 +117,7 @@
     </div>
 
     <!-- Row 2.5: Act Progression Map Pip Bar, Difficulty Tier Badge & Next Milestone Tracker -->
-    <div class="cavern-panel rounded-xl px-2.5 py-1 flex items-center justify-between gap-1.5 pointer-events-auto border border-white/10">
+    <div id="hud-row25-bar" class="cavern-panel rounded-xl px-2.5 py-1 flex items-center justify-between gap-1.5 pointer-events-auto border border-white/10">
       <div id="floor-pip-bar" class="flex items-center gap-1 overflow-x-auto no-scrollbar">
         <!-- Populated dynamically: F1 • F2 • 💀F3 -->
       </div>
@@ -116,11 +128,15 @@
         <button id="difficulty-badge" class="px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold tracking-tight border border-amber-500/40 bg-amber-950/70 text-amber-300 active:scale-95 transition" title="Change Cavern Descent Tier & Loadout">
           🟡 Obsidian
         </button>
+        <span id="ascension-hud-badge" class="hidden px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold border border-rose-500/50 bg-rose-950/85 text-rose-300 shrink-0">🌋 A1</span>
+        <span id="endless-cycle-badge" class="hidden px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold border border-fuchsia-400/55 bg-fuchsia-950/85 text-fuchsia-200 shrink-0">∞C1</span>
         <button id="milestone-info-btn" class="text-[9px] font-mono-code text-amber-300 bg-amber-950/70 border border-amber-400/30 px-1.5 py-0.5 rounded shrink-0 active:scale-95 truncate max-w-[125px]">
           Next: Boss F3
         </button>
       </div>
     </div>
+    <!-- Row 2.75: Active Endless Abyssal Affix Pills (hidden outside Endless) -->
+    <div id="abyssal-affix-strip" class="hidden cavern-panel rounded-xl px-2 py-1 flex items-center gap-1.5 pointer-events-auto overflow-x-auto no-scrollbar border border-fuchsia-500/35"></div>
 
     <!-- Row 3: Compact Status / Enchanted Cell Legend Bar -->
     <div id="status-banner" class="cavern-panel rounded-xl px-3 py-1 text-center pointer-events-auto border border-amber-500/25 flex items-center justify-between gap-2">
@@ -130,19 +146,25 @@
           Drag across columns to aim • Tap again to drop
         </span>
       </div>
-      <button id="legend-btn" class="text-[10px] font-mono-code text-teal-300 bg-teal-950/80 border border-teal-500/30 px-1.5 py-0.5 rounded shrink-0 active:scale-95">
-        Slots ?
-      </button>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span id="threat-radar-pill" class="hidden" aria-live="polite"></span>
+        <button id="legend-btn" class="text-[10px] font-mono-code text-teal-300 bg-teal-950/80 border border-teal-500/30 px-1.5 py-0.5 rounded shrink-0 active:scale-95">
+          Slots ?
+        </button>
+      </div>
     </div>
   </header>
 
   <!-- THUMB-FRIENDLY BOTTOM CONTROL DOCK (RESERVE POUCH + ARCANE CARDS) -->
   <footer class="relative z-20 w-full max-w-lg md:max-w-2xl lg:max-w-4xl xl:max-w-5xl mx-auto px-2.5 md:px-4 lg:px-6 safe-bottom pointer-events-none flex flex-col gap-1.5 md:gap-2">
 
+    <!-- v69 Mobile Thumb-Zone Action Tray (hosts Confirm Drop on <768px) -->
+    <div id="mobile-action-tray" class="md:hidden flex items-center justify-center gap-2 pointer-events-auto"></div>
+
     <!-- Pop-up Inspector Banner (when a Card or Reserve Token is armed) -->
     <div id="action-inspector" class="hidden cavern-panel rounded-2xl p-2.5 border border-teal-400/50 pointer-events-auto flex items-center justify-between gap-2.5 shadow-2xl">
       <div class="flex items-center gap-2 min-w-0">
-        <span id="inspector-icon" class="text-xl shrink-0">⛰️</span>
+        <span id="inspector-icon" class="c4-inspector-medallion shrink-0">⛰️</span>
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <span id="inspector-name" class="font-display font-bold text-xs text-white truncate">Subterranean Tremor</span>
@@ -190,7 +212,7 @@
   </footer>
 
   <!-- GAMBIT / BOSS / SLOT ENCHANTMENT INSPECTOR SHEET -->
-  <div id="info-sheet-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+  <div id="info-sheet-modal" class="hidden fixed inset-0 z-[130] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
     <div class="cavern-panel w-full max-w-sm md:max-w-md lg:max-w-lg rounded-3xl p-5 md:p-6 border border-amber-400/40 space-y-3.5">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-3">
@@ -462,23 +484,49 @@
     </div>
   </div>
 
-  <!-- GAME OVER / RUN VICTORY MODAL -->
-  <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="cavern-panel w-full max-w-sm md:max-w-md rounded-3xl p-6 md:p-7 text-center border border-amber-500/30 space-y-4">
-      <div id="gameover-emoji" class="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center bg-amber-500/20 border border-amber-400/40 text-3xl">
+  <!-- GAME OVER / RUN VICTORY MODAL (WITH SHAREABLE EMOJI RUN RECEIPT) -->
+  <div id="gameover-modal" class="hidden fixed inset-0 z-50 bg-black/88 backdrop-blur-md flex items-center justify-center p-3 overflow-y-auto">
+    <div class="cavern-panel w-full max-w-sm md:max-w-md rounded-3xl p-5 md:p-6 text-center border border-amber-500/35 space-y-3.5 my-auto max-h-[94dvh] overflow-y-auto no-scrollbar">
+      <div id="gameover-emoji" class="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center bg-amber-500/20 border border-amber-400/40 text-2xl">
         🏆
       </div>
       <div>
         <span id="gameover-tag" class="text-[10px] font-mono-code uppercase tracking-widest text-amber-400">Run Complete</span>
-        <h2 id="gameover-heading" class="font-display font-bold text-xl text-white mt-1">Cavern Mastery</h2>
-        <p id="gameover-body" class="text-xs text-slate-300 mt-1.5 leading-relaxed"></p>
+        <h2 id="gameover-heading" class="font-display font-bold text-lg sm:text-xl text-white mt-0.5">Cavern Mastery</h2>
+        <p id="gameover-body" class="text-[11px] text-slate-300 mt-1 leading-relaxed"></p>
       </div>
-      <div class="flex flex-col gap-2 pt-1">
-        <button id="retry-floor-btn" class="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-semibold text-white transition">
-          Retry Current Floor
+
+      <!-- Shareable Emoji Run Receipt Card (Collapsible, Collapsed by Default) -->
+      <div id="gameover-receipt-panel" class="p-3 rounded-2xl bg-stone-950/95 border border-teal-400/35 text-left">
+        <button type="button" id="gameover-receipt-toggle" class="w-full flex items-center justify-between gap-2 text-left" aria-expanded="false" aria-controls="gameover-receipt-body">
+          <span class="text-[10px] font-mono-code uppercase tracking-wider text-teal-300 font-bold">📜 Shareable Run Receipt</span>
+          <span class="flex items-center gap-1.5 min-w-0">
+            <span id="gameover-receipt-meta" class="text-[10px] font-mono-code text-amber-300 truncate">SEED: OBSD-0001</span>
+            <span id="gameover-receipt-chevron" class="text-xs font-mono-code text-amber-300 shrink-0">▾</span>
+          </span>
         </button>
-        <button id="new-ascension-btn" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-stone-950 font-display font-bold text-xs shadow-lg shadow-amber-500/25 transition">
+        <div id="gameover-receipt-body" class="hidden space-y-2 mt-2.5 pt-2.5 border-t border-white/10">
+          <pre id="gameover-receipt-preview" class="font-mono-code text-[10px] leading-snug text-slate-200 bg-stone-900/90 border border-white/10 rounded-xl p-2.5 overflow-x-auto whitespace-pre select-all max-h-48 overflow-y-auto no-scrollbar"></pre>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button type="button" id="copy-run-receipt-btn" class="py-2 px-2.5 rounded-xl bg-teal-500/25 hover:bg-teal-500/35 border border-teal-400/50 font-mono-code font-bold text-[10px] text-teal-100 active:scale-95 transition">
+              📋 Copy Run Receipt
+            </button>
+            <button type="button" id="copy-seed-link-btn" class="py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 font-mono-code font-bold text-[10px] text-amber-200 active:scale-95 transition">
+              🔗 Copy Seed Link
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 pt-0.5">
+        <button id="new-ascension-btn" class="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-semibold text-white border border-white/15 transition">
           Start Fresh Run (Floor 1)
+        </button>
+        <button id="descend-endless-btn" class="hidden w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-fuchsia-600 via-purple-600 to-indigo-600 hover:brightness-110 text-white font-display font-bold text-xs border border-fuchsia-300/50 shadow-[0_0_20px_rgba(192,38,211,0.4)] active:scale-98 transition">
+          🌌 Descend into Endless Abyss (Floor 16+)
+        </button>
+        <button id="retry-floor-btn" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 text-stone-950 font-display font-bold text-xs shadow-lg shadow-amber-500/25 transition">
+          Retry Current Floor
         </button>
       </div>
     </div>
@@ -606,22 +654,6 @@
           </div>
         </div>
 
-        <!-- 1. Enchanted Slot Pop-Out Callouts -->
-        <div class="p-3 rounded-2xl bg-stone-900/90 border border-white/10 flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <div class="font-display font-bold text-white flex items-center gap-1.5">
-              <span>✨</span>
-              <span>Enchanted Slot Pop-Out Callouts</span>
-            </div>
-            <p class="text-[10px] text-slate-400 leading-snug mt-0.5">
-              Show 3D-projected bonus cards over the board when landing on Enchanted Slots.
-            </p>
-          </div>
-          <button id="toggle-slot-callouts-btn" class="px-3 py-1.5 rounded-xl font-mono-code font-bold text-[11px] shrink-0 active:scale-95 transition">
-            ON
-          </button>
-        </div>
-
         <!-- 2. Floating Bonus Pills -->
         <div class="p-3 rounded-2xl bg-stone-900/90 border border-white/10 flex items-center justify-between gap-3">
           <div class="min-w-0">
@@ -646,7 +678,7 @@
               <span>Notification Display Duration</span>
             </div>
             <p class="text-[10px] text-slate-400 leading-snug mt-0.5">
-              Adjust how long slot callouts and toasts stay on screen before fading out.
+              Adjust how long toasts stay on screen before fading out.
             </p>
           </div>
           <div class="grid grid-cols-3 gap-1.5 pt-0.5">
@@ -750,7 +782,21 @@
   </div>
 
   <!-- BINDING OF ISAAC-STYLE DELVER VESSEL & CAVERN DESCENT SELECTOR MODAL -->
-  <div id="difficulty-modal" class="hidden fixed inset-0 z-[115] flex items-center justify-center bg-black/90 backdrop-blur-md p-2.5 sm:p-4 overflow-y-auto">
+    <!-- ENDLESS ABYSS TRANSCENDENT BOON MODAL (POST CYCLE BOSS: FLOOR 18, 21, 24...) -->
+  <div id="endless-boon-modal" class="hidden fixed inset-0 z-[105] bg-black/88 backdrop-blur-md flex items-center justify-center p-3 overflow-y-auto">
+    <div class="cavern-panel w-full max-w-md md:max-w-xl rounded-3xl p-4 sm:p-5 border border-fuchsia-500/50 shadow-[0_0_40px_rgba(192,38,211,0.28)] space-y-3 my-auto">
+      <div class="text-center">
+        <span id="endless-boon-subtitle" class="text-[10px] font-mono-code uppercase tracking-[0.2em] text-fuchsia-300 font-bold">
+          🌌 CYCLE 1 BOSS VANQUISHED • TRANSCENDENT ALTAR
+        </span>
+        <h2 class="font-display font-bold text-lg text-white mt-0.5">Choose 1 Transcendent Boon</h2>
+        <p class="text-[10px] text-slate-300 mt-0.5">Permanent Endless Abyss empowerment before the Underground Bazaar.</p>
+      </div>
+      <div id="endless-boon-cards" class="grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
+    </div>
+  </div>
+
+<div id="difficulty-modal" class="hidden fixed inset-0 z-[115] flex items-center justify-center bg-black/90 backdrop-blur-md p-2.5 sm:p-4 overflow-y-auto">
     <div class="cavern-panel w-full max-w-lg md:max-w-2xl lg:max-w-3xl rounded-3xl border border-amber-500/45 p-3.5 sm:p-5 lg:p-6 shadow-2xl text-stone-100 flex flex-col gap-3 lg:gap-4 my-auto max-h-[95dvh] overflow-y-auto no-scrollbar">
       <!-- Header -->
       <div class="text-center">
@@ -798,6 +844,53 @@
         </div>
         <div id="difficulty-cards-container" class="grid grid-cols-1 md:grid-cols-3 gap-2 md:gap-2.5">
           <!-- Populated dynamically by renderDifficultyCards() -->
+        </div>
+        <!-- 3.25 Ascension 0-10 Stepper (Visible when HARD / Abyssal is selected) -->
+        <div id="ascension-stepper-panel" class="hidden mt-2 p-2.5 rounded-2xl bg-gradient-to-r from-rose-950/75 via-stone-950/95 to-orange-950/65 border border-rose-500/45 space-y-1.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm">🌋</span>
+              <span id="ascension-tier-title" class="font-display font-bold text-xs text-rose-200 truncate">Ascension 0 • Standard Abyssal</span>
+              <span id="ascension-vessel-stamp" class="px-1.5 py-0.5 rounded-md text-[9px] font-mono-code font-bold bg-amber-500/20 border border-amber-400/40 text-amber-200 shrink-0">
+                Unmastered
+              </span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" id="ascension-dec-btn" class="w-7 h-7 rounded-lg bg-stone-900 hover:bg-stone-800 border border-rose-400/40 font-mono-code font-bold text-xs text-rose-200 active:scale-90 transition" title="Decrease Ascension">−</button>
+              <span id="ascension-level-readout" class="min-w-[2.6rem] text-center px-1.5 py-1 rounded-lg bg-black/60 border border-rose-500/40 font-mono-code font-bold text-[11px] text-rose-300">A0</span>
+              <button type="button" id="ascension-inc-btn" class="w-7 h-7 rounded-lg bg-stone-900 hover:bg-stone-800 border border-rose-400/40 font-mono-code font-bold text-xs text-rose-200 active:scale-90 transition" title="Increase Ascension">+</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <p id="ascension-modifier-desc" class="text-[10px] font-mono-code text-slate-300 leading-snug truncate">
+              Base Abyssal Cataclysm rules. Clear Floor 15 on Abyssal to unlock Ascension 1.
+            </p>
+            <button type="button" id="ascension-sandbox-toggle" class="px-2 py-0.5 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-white/15 text-[9px] font-mono-code text-slate-400 shrink-0 active:scale-95 transition" title="Unlock A1-A10 immediately for testing">
+              🔓 Sandbox Unlock All: OFF
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3.5 Seeded Challenge & UTC Daily Descent Bar -->
+      <div class="p-3 rounded-2xl bg-stone-950/90 border border-teal-500/35 space-y-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="text-[10px] font-mono-code uppercase tracking-wider text-teal-300 font-bold flex items-center gap-1.5">
+            <span>🌱 Seeded Run &amp; Daily Descent</span>
+          </div>
+          <button type="button" id="modal-launch-daily-btn" class="px-2.5 py-1 rounded-xl bg-gradient-to-r from-teal-400 to-emerald-400 text-stone-950 font-display font-bold text-[10px] uppercase tracking-wider shadow-md active:scale-95 transition">
+            📅 Play Today's Daily Descent →
+          </button>
+        </div>
+        <div id="modal-daily-spec-summary" class="text-[10px] font-mono-code text-slate-300 leading-snug">
+          Loading UTC Daily Descent...
+        </div>
+        <div class="flex items-center gap-1.5 pt-0.5">
+          <input id="custom-seed-input" type="text" maxlength="28" placeholder="Optional Custom Seed (e.g. OBSD-7K4M or leave blank)"
+            class="flex-1 px-2.5 py-1.5 rounded-xl bg-stone-900 border border-white/15 font-mono-code text-[11px] text-amber-200 placeholder-slate-500 uppercase focus:outline-none focus:border-teal-400" />
+          <button type="button" id="custom-seed-clear-btn" class="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-white/10 font-mono-code text-[10px] text-slate-300 active:scale-95">
+            Clear
+          </button>
         </div>
       </div>
 
@@ -1172,7 +1265,18 @@
             <span>⛏️ Start Game</span>
           </button>
 
-          <button id="title-tutorial-btn" type="button" class="title-secondary-cta-btn w-full py-2.5 px-4 rounded-xl text-teal-200 font-display font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2">
+          <div class="grid grid-cols-2 gap-2 w-full">
+            <button id="title-daily-descent-btn" type="button" class="title-secondary-cta-btn py-2 px-2.5 rounded-xl text-amber-200 font-display font-bold text-[11px] tracking-wide uppercase flex flex-col items-center justify-center leading-tight border border-amber-400/40">
+              <span>📅 Daily Descent</span>
+              <span id="title-daily-subtext" class="text-[8px] font-mono-code text-teal-300 mt-0.5">UTC Seed</span>
+            </button>
+            <button id="title-duel-mode-btn" type="button" class="title-secondary-cta-btn py-2 px-2.5 rounded-xl text-teal-200 font-display font-bold text-[11px] tracking-wide uppercase flex flex-col items-center justify-center leading-tight border border-teal-400/40">
+              <span>⚔️ Draft Duel</span>
+              <span class="text-[8px] font-mono-code text-amber-300 mt-0.5">2P Local / P2P</span>
+            </button>
+          </div>
+
+          <button id="title-tutorial-btn" type="button" class="title-secondary-cta-btn w-full py-2 px-4 rounded-xl text-teal-200 font-display font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2">
             <span>📖 How to Play (Tutorial)</span>
           </button>
 
@@ -1191,6 +1295,10 @@
   <div id="tutorial-overlay" class="hidden">
     <!-- Animated Spotlight Cutout Ring -->
     <div id="tutorial-spotlight"></div>
+    <!-- Live 3D-Projected Target Column Highlight -->
+    <div id="tutorial-col-highlight" class="hidden" aria-hidden="true">
+      <span id="tutorial-col-badge">COL 4</span>
+    </div>
 
     <!-- Explanation Callout Card (Tapping anywhere on the overlay or card advances to next step) -->
     <div id="tutorial-callout-card" class="cavern-panel rounded-3xl p-4 sm:p-5 border-2 border-amber-400/70 shadow-[0_16px_48px_rgba(0,0,0,0.92)] space-y-3">
@@ -1202,7 +1310,7 @@
           </span>
           <div>
             <span id="tutorial-step-counter" class="text-[9px] font-mono-code uppercase tracking-[0.2em] text-teal-300 font-bold block">
-              TUTORIAL • STEP 1 OF 9
+              TUTORIAL • STEP 1 OF 4
             </span>
             <h3 id="tutorial-step-title" class="font-display font-bold text-sm sm:text-base text-white leading-tight">
               The 3D Subterranean Board
@@ -1394,56 +1502,96 @@
     </div>
   </div>
 
+  <!-- 2-PLAYER DRAFT DUEL LOBBY & SNAKE DRAFT MODAL -->
+  <div id="duel-lobby-modal" class="hidden fixed inset-0 z-[118] bg-black/90 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+    <div class="cavern-panel w-full max-w-lg md:max-w-2xl rounded-3xl border border-teal-400/50 p-4 sm:p-5 lg:p-6 shadow-2xl text-stone-100 space-y-3.5 my-auto max-h-[94dvh] overflow-y-auto no-scrollbar">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <div>
+          <span class="text-[10px] font-mono-code uppercase tracking-widest text-teal-300 font-bold">Best-of-3 PvP Arena • Zero Backend</span>
+          <h2 class="font-display font-bold text-base sm:text-lg text-white leading-tight">⚔️ Subterranean Draft Duel</h2>
+        </div>
+        <button type="button" id="duel-lobby-exit-btn" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-rose-500/30 text-[10px] font-mono-code font-bold text-slate-300 hover:text-rose-200 active:scale-95 transition">
+          Exit ✕
+        </button>
+      </div>
+      <div id="duel-lobby-content"></div>
+    </div>
+  </div>
+
+  <!-- DRAFT DUEL ROUND INTERMISSION MODAL -->
+  <div id="duel-round-modal" class="hidden fixed inset-0 z-[119] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="cavern-panel w-full max-w-sm rounded-3xl p-6 text-center border border-amber-400/50 space-y-3.5 shadow-2xl">
+      <div class="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center bg-amber-500/20 border border-amber-400/40 text-2xl">⚔️</div>
+      <h3 id="duel-round-title" class="font-display font-bold text-lg text-white">Round Complete!</h3>
+      <p id="duel-round-body" class="text-xs text-slate-300 leading-relaxed"></p>
+      <div class="flex flex-col gap-2 pt-1">
+        <button type="button" id="duel-next-round-btn" class="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-teal-400 text-stone-950 font-display font-bold text-xs uppercase tracking-wider shadow-lg active:scale-95 transition">
+          ⚔️ Launch Next Round →
+        </button>
+        <button type="button" id="duel-round-exit-btn" class="w-full py-2 rounded-xl bg-stone-800 text-[11px] font-mono-code text-slate-300">
+          Exit Duel to Title Screen
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- FLOATING DISMISS ALL CALLOUTS PILL (Appears when multiple slot callouts stack) -->
   <button id="dismiss-all-callouts-btn" class="hidden fixed top-14 right-3 z-[125] px-2.5 py-1 rounded-full bg-stone-950/95 border border-amber-400/60 text-amber-200 font-mono-code font-bold text-[10px] shadow-xl flex items-center gap-1 active:scale-95 pointer-events-auto">
     <span>✕ Dismiss All Pop-Outs</span>
   </button>
 
   <!-- MOBILE TOAST CONTAINER (z-[120] ensures visibility above Bazaar, Boss Chest & Roulette modals) -->
-  <div id="toast-area" class="fixed top-20 left-1/2 -translate-x-1/2 z-[120] flex flex-col items-center gap-1.5 pointer-events-none w-11/12 max-w-xs md:max-w-md lg:max-w-lg"></div>
+  <div id="toast-area" class="fixed top-20 left-1/2 -translate-x-1/2 z-[260] flex flex-col items-center gap-1.5 pointer-events-none w-11/12 max-w-xs md:max-w-md lg:max-w-lg"></div>
 
   <!-- Option B: Ordered Classic Scripts (Double-Click file:// & GitHub Pages Compatible) -->
   <!-- 1. Configuration & Static Catalogs -->
-  <script defer src="./js/config/constants.js?v=59"></script>
-  <script defer src="./js/config/topologies.js?v=59"></script>
-  <script defer src="./js/config/catalogs.js?v=59"></script>
-  <script defer src="./js/config/loadouts.js?v=59"></script>
-  <script defer src="./js/ui/iconSystem.js?v=59"></script>
-  <script defer src="./js/ui/emojiReplacer.js?v=59"></script>
-  <script defer src="./js/config/difficulty.js?v=59"></script>
+  <script defer src="./js/config/constants.js?v=76"></script>
+  <script defer src="./js/config/topologies.js?v=76"></script>
+  <script defer src="./js/config/catalogs.js?v=76"></script>
+  <script defer src="./js/config/loadouts.js?v=76"></script>
+  <script defer src="./js/ui/iconSystem.js?v=76"></script>
+  <script defer src="./js/ui/emojiReplacer.js?v=76"></script>
+  <script defer src="./js/config/difficulty.js?v=76"></script>
+  <script defer src="./js/config/ascension.js?v=76"></script>
 
-  <!-- 2. Persistent Settings & Run State -->
-  <script defer src="./js/state/settings.js?v=59"></script>
-  <script defer src="./js/state/gameState.js?v=59"></script>
-  <script src="./js/state/persistence.js?v=59"></script>
+  <!-- 2. Seeded PRNG, Persistent Settings & Run State -->
+  <script defer src="./js/engine/seededRng.js?v=76"></script>
+  <script defer src="./js/state/settings.js?v=76"></script>
+  <script defer src="./js/state/gameState.js?v=76"></script>
+  <script defer src="./js/state/persistence.js?v=76"></script>
 
   <!-- 3. 8-Bit Web Audio Synthesizers -->
-  <script defer src="./js/audio/sfx.js?v=59"></script>
-  <script defer src="./js/audio/bgm.js?v=59"></script>
+  <script defer src="./js/audio/sfx.js?v=76"></script>
+  <script defer src="./js/audio/bgm.js?v=76"></script>
 
   <!-- 4. Grandmaster Negamax AI Solver -->
-  <script defer src="./js/engine/ai.js?v=59"></script>
+  <script defer src="./js/engine/ai.js?v=76"></script>
 
   <!-- 5. Three.js 3D Scene, Board Geometry & Choreography VFX -->
-  <script defer src="./js/graphics/scene3d.js?v=59"></script>
-  <script defer src="./js/graphics/vfx3d.js?v=59"></script>
+  <script defer src="./js/graphics/scene3d.js?v=76"></script>
+  <script defer src="./js/graphics/vfx3d.js?v=76"></script>
 
   <!-- 6. HUD, Notifications & Core Board Mechanics -->
-  <script defer src="./js/ui/notifications.js?v=59"></script>
-  <script defer src="./js/ui/hud.js?v=59"></script>
-  <script defer src="./js/engine/boardLogic.js?v=59"></script>
-  <script defer src="./js/engine/rouletteSim.js?v=59"></script>
+  <script defer src="./js/ui/notifications.js?v=76"></script>
+  <script defer src="./js/ui/hud.js?v=76"></script>
+  <script defer src="./js/ui/tacticalInspector.js?v=76"></script>
+  <script defer src="./js/engine/boardLogic.js?v=76"></script>
+  <script defer src="./js/engine/rouletteSim.js?v=76"></script>
 
-  <!-- 7. Modals, Pointer Raycasting, Intro, Tutorial & Debug Console -->
-  <script defer src="./js/ui/modals.js?v=59"></script>
-  <script defer src="./js/ui/input.js?v=59"></script>
-  <script defer src="./js/ui/introSequence.js?v=59"></script>
-  <script defer src="./js/ui/tutorial.js?v=59"></script>
-  <script defer src="./js/ui/debugMenu.js?v=59"></script>
+  <!-- 7. Run Receipts, Draft Duel Mode, Modals, Pointer Raycasting, Intro, Tutorial & Debug Console -->
+  <script defer src="./js/ui/runReceipt.js?v=76"></script>
+  <script defer src="./js/engine/duelMode.js?v=76"></script>
+  <script defer src="./js/ui/modals.js?v=76"></script>
+  <script defer src="./js/ui/input.js?v=76"></script>
+  <script defer src="./js/ui/introSequence.js?v=76"></script>
+  <script defer src="./js/ui/tutorial.js?v=76"></script>
+  <script defer src="./js/ui/debugMenu.js?v=76"></script>
 
   <!-- 8. Render Loop & Application Boot Entry Point -->
-  <script defer src="./js/graphics/loop.js?v=59"></script>
-  <script defer src="./js/main.js?v=59"></script>
+  <script defer src="./js/graphics/loop.js?v=76"></script>
+  <script defer src="./js/main.js?v=76"></script>
 
+  <!-- Desktop Perimeter-Anchored Tactical Inspector Dock (v68 Phase 2) -->
+  <aside id="tactical-inspector-dock" class="hidden" aria-live="polite"></aside>
 </body>
 </html>

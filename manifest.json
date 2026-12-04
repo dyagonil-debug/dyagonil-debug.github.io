@@ -1,19 +1,32 @@
 {
+  "id": "./",
   "name": "Connect 4: Subterranean Ascension",
   "short_name": "Subterranean C4",
   "description": "3D Roguelike Deckbuilder Connect 4 by Dyagonil",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#070609",
   "theme_color": "#070609",
   "icons": [
     {
       "src": "./assets/images/dyagonil-logo.png",
-      "sizes": "512x512",
+      "sizes": "360x360",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/images/dyagonil-logo.png",
+      "sizes": "360x360",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./assets/icons/bosses/sovereign_tesseract.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
   ]
 }
