@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Subterranean Ascension | Dyagonil</title>
+  <style>
+    :root {
+      --obsidian: #08060b;
+      --basalt: #131018;
+      --basalt-elev: #1c1723;
+      --brass: #d97706;
+      --brass-bright: #fbbf24;
+      --verdigris: #2dd4bf;
+      --vellum: #fef3c7;
+      --vellum-body: #e7e0d6;
+      --vellum-muted: #a89f96;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 16px 64px;
+      background: radial-gradient(circle at 50% 0%, #24120c 0%, var(--obsidian) 55%);
+      color: var(--vellum-body);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.65;
+    }
+    .plaque {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--basalt);
+      border: 1.5px solid rgba(217, 119, 6, 0.55);
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.75);
+    }
+    .overline {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--verdigris);
+      margin-bottom: 6px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.85rem;
+      letter-spacing: 0.03em;
+      color: var(--brass-bright);
+    }
+    .meta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.82rem;
+      color: var(--vellum-muted);
+      padding-bottom: 20px;
+      border-bottom: 1px solid rgba(217, 119, 6, 0.28);
+      margin-bottom: 24px;
+    }
+    .summary-box {
+      background: var(--basalt-elev);
+      border-left: 3px solid var(--verdigris);
+      padding: 14px 18px;
+      border-radius: 6px;
+      margin-bottom: 26px;
+      color: var(--vellum);
+      font-size: 0.96rem;
+    }
+    h2 {
+      font-size: 1.15rem;
+      color: var(--vellum);
+      margin: 26px 0 8px;
+      letter-spacing: 0.02em;
+    }
+    p, li {
+      font-size: 0.96rem;
+      color: var(--vellum-body);
+    }
+    ul {
+      padding-left: 20px;
+      margin: 8px 0 16px;
+    }
+    li { margin-bottom: 6px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86rem;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--brass-bright);
+    }
+    a { color: var(--verdigris); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer {
+      margin-top: 32px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(217, 119, 6, 0.25);
+      font-size: 0.84rem;
+      color: var(--vellum-muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="plaque">
+    <div class="overline">DYAGONIL • OFFICIAL PRIVACY POLICY</div>
+    <h1>Subterranean Ascension</h1>
+    <div class="meta">Package ID: <code>com.dyagonil.subterraneanascension</code> • Effective &amp; Last Updated: December 25, 2026</div>
+
+    <div class="summary-box">
+      <strong>Short Summary:</strong> <em>Subterranean Ascension</em> is an offline-first game. We do <strong>not</strong> collect, store, sell, or share personal information, analytics telemetry, advertising identifiers, location data, or user accounts.
+    </div>
+
+    <h2>1. Information We Do Not Collect</h2>
+    <p>Dyagonil does not operate any backend user database, analytics service, crash-reporting tracker, or advertising SDK inside <em>Subterranean Ascension</em>. Specifically, the app never collects or transmits:</p>
+    <ul>
+      <li>Names, email addresses, phone numbers, or account credentials</li>
+      <li>Device identifiers, advertising IDs, or behavioral analytics</li>
+      <li>Precise or approximate geographic location</li>
+      <li>Contacts, photos, microphone audio, or camera feeds</li>
+    </ul>
+
+    <h2>2. Local On-Device Storage</h2>
+    <p>All gameplay progress—including active run checkpoints, Ascension tier unlocks, Progression Vault milestones, Daily Descent streaks, and audio/display preferences—is stored strictly locally on your device using Android Jetpack DataStore. If Android Auto Backup is enabled on your device, your operating system may back up app preferences to your personal Google Drive account under Google's standard OS backup policies. Uninstalling the app or clearing app storage permanently deletes all local game data.</p>
+
+    <h2>3. Optional Peer-to-Peer (P2P) Draft Duel</h2>
+    <p>When you explicitly launch a two-player <strong>Draft Duel</strong> match over P2P instead of Local Pass &amp; Play, the app exchanges match seed and move packets directly between the two participating devices:</p>
+    <ul>
+      <li><strong>Local Wi-Fi Room PIN:</strong> Uses temporary local-network UDP discovery and a direct TCP socket between two devices on the same Wi-Fi network.</li>
+      <li><strong>Cross-Network Room Codes:</strong> Uses an encrypted WebRTC <code>RTCDataChannel</code> negotiated directly via copy-pasted SDP invite/answer codes and standard public STUN ICE discovery (<code>stun:stun.l.google.com:19302</code>) so devices can establish a direct peer connection.</li>
+    </ul>
+    <p>Dyagonil does not operate intermediary game servers and never logs, inspects, or stores P2P network traffic or IP addresses.</p>
+
+    <h2>4. User-Initiated Replay Clip &amp; Seed Sharing</h2>
+    <p>The Finisher Clip Exporter renders <code>.mp4</code> or <code>.gif</code> replay clips locally inside the app's private cache directory (automatically pruning older cached clips) and shares them only when you explicitly invoke the Android system Share Sheet via a scoped <code>FileProvider</code>.</p>
+
+    <h2>5. Children's Privacy</h2>
+    <p>Because <em>Subterranean Ascension</em> collects zero personal data or device identifiers from any user, no personal information from children under 13 (or the applicable age in your jurisdiction) is ever gathered or shared.</p>
+
+    <h2>6. Changes &amp; Contact</h2>
+    <p>If future updates ever introduce optional online services that affect data handling, this policy will be updated prior to release. For any privacy questions, contact Dyagonil at <a href="mailto:dyagonil@gmail.com">dyagonil@gmail.com</a>.</p>
+
+    <footer>
+      &copy; 2026 Dyagonil. All rights reserved.
+    </footer>
+  </main>
+</body>
+</html>
