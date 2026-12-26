@@ -5,7 +5,7 @@
     ],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.dyagonil.subterraneanascension",
+      "package_name": "com.subterraneanascension.myapp",
       "sha256_cert_fingerprints": [
         "95:1C:39:91:16:A2:24:E7:AF:68:86:DD:7A:F3:3A:77:63:52:94:F4:92:12:D7:AB:82:68:5C:C7:B0:2C:65:E8"
       ]
